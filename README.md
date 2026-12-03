@@ -28,7 +28,8 @@ src/churn/
                                calibration.py (Platt/isotonic calibration experiment),
                                decision_rules.py, threshold_stability.py, empc.py (stage 5),
                                budget_targeting.py (cost regimes, fixed-budget targeting)
-  reporting/build_all_results.py, cltv_report.py, budget_report.py
+  explain/                     stage 6: shap_lr.py, shap_xgb.py, shap_analysis.py, reason_map.py, agreement.py
+  reporting/build_all_results.py, cltv_report.py, budget_report.py, shap_report.py
 artifacts/                     models, saved probabilities, cost/metric JSON
 results/                       reports (*.md, *.txt), plots/, all-result.md
 tests/                         pytest unit tests (cost maths, split integrity)
@@ -106,8 +107,10 @@ costs live from `artifacts/*_probs.csv`, so it needs no retraining. Its pages ar
 - Cost explorer (flat or per-customer CLTV costs; sliders for the costs, assumptions and threshold)
 - Sensitivity
 - Calibration (reliability diagrams, textbook vs swept threshold)
-- Customer view (one customer's CLTV, churn probability, personal threshold and value of contacting them)
+- Customer view (one customer's CLTV, churn probability, personal threshold, value of contacting them, SHAP
+  waterfall and stated churn reason)
 - Budget targeting (contact K% of customers, chosen by churn risk or by expected profit)
+- SHAP explanations (global plots, rank comparison, agreement with stated churn reasons)
 - EDA
 - Reports
 - Logistic Regression coefficients
@@ -128,4 +131,8 @@ The cost-regime experiment ([`results/budget_targeting_report.md`](results/budge
 offer cost as a fraction of mean CLTV. The per-customer rule is significantly cheaper only in the selective regime,
 where roughly a third to two thirds of an average customer's churn probability is needed to break even. With a fixed
 campaign budget, ranking by expected profit beats ranking by churn probability.
-Still to do: stage 6, SHAP explanations.
+Stage 6 is done: SHAP explanations for Logistic Regression and XGBoost
+([`results/shap_report.md`](results/shap_report.md)). The two models rank features differently (Spearman
+0.37). Their explanations do not match customers' stated churn reasons better than chance, a weak
+check because the reason/feature mapping is hand-made. The profit ranking's extra picks are valuable customers with
+lower churn probability.

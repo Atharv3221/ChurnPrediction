@@ -1,6 +1,7 @@
 @echo off
 rem Runs the full churn pipeline on Windows. All human-readable outputs go to results\.
 rem Optional cost overrides: run_pipeline.bat --c-fn 500 --c-fp 100 --c-offer 100 --accept-rate 0.3
+rem (or --offer-frac F instead of --c-offer: c_offer = F x mean training-set CLTV)
 setlocal
 cd /d "%~dp0"
 rem Reports contain non-ASCII characters; force UTF-8 instead of the Windows code page.
@@ -26,4 +27,6 @@ for %%c in (flat cltv) do (
 )
 %PY% %SRC%\cost\threshold_stability.py %* || exit /b 1
 %PY% %SRC%\reporting\cltv_report.py || exit /b 1
+%PY% %SRC%\cost\budget_targeting.py %* || exit /b 1
+%PY% %SRC%\reporting\budget_report.py || exit /b 1
 %PY% %SRC%\reporting\build_all_results.py || exit /b 1

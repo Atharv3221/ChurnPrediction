@@ -1,7 +1,7 @@
 """Build all-result.md: one detailed document with every result, the progress and all plots.
 
 Stitches together results/README.md (overview + progress), the EDA and feature
-reports, the per-model reports, the cost-sensitive reports, the calibration report and the CLTV (stage 5) report. Headings are
+reports, the per-model reports, the cost-sensitive reports, the calibration report, the CLTV (stage 5) report and the budget-targeting report. Headings are
 demoted one level. The file is written to results/, so links to plots/ and the
 other reports stay relative and need no rewriting.
 Rerun after the pipeline (run_pipeline.sh does this automatically).
@@ -52,7 +52,8 @@ def main():
         ("5. Cost-Sensitive Analysis", "cost"),
         ("6. Probability Calibration", "calibration"),
         ("7. Stage 5: Per-Customer (CLTV) Costs", "cltv"),
-        ("8. Reproducing the Results", "repro"),
+        ("8. Cost Regimes and Fixed-Budget Targeting", "budget"),
+        ("9. Reproducing the Results", "repro"),
     ]
     anchor = lambda t: re.sub(r"[^\w\- ]", "", t.lower()).replace(" ", "-")
     parts = [
@@ -92,12 +93,17 @@ def main():
     parts.append(embed_md(RES / "cltv_cost_report.md", demote=2))
 
     parts.append(f"## {sections[7][0]}\n")
+    parts.append(embed_md(RES / "budget_targeting_report.md", demote=2))
+
+    parts.append(f"## {sections[8][0]}\n")
     parts.append(
         "```bash\n"
         "./run_pipeline.sh                        # full pipeline (EDA → features → CLTV join → models → flat cost → calibration\n"
-        "                                         #   → decision rules (flat + cltv) → threshold stability → reports)\n"
+        "                                         #   → decision rules (flat + cltv) → threshold stability → budget targeting\n"
+        "                                         #   → reports)\n"
         "./run_pipeline.sh --c-fn 800 --c-fp 50   # other flat costs\n"
         "./run_pipeline.sh --c-offer 50 --accept-rate 0.5   # other CLTV-mode assumptions\n"
+        "./run_pipeline.sh --offer-frac 0.1                 # c_offer = 0.1 x mean training-set CLTV\n"
         "```\n"
     )
 

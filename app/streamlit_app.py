@@ -486,7 +486,7 @@ def page_eda():
 
 REPORTS = ["logistic_regression.md", "mlp.md", "xgboost.md", "cost_logistic_regression.md", "cost_mlp.md",
            "cost_xgboost.md", "cost_comparison.md", "calibration_report.md",
-           "cltv_cost_report.md"]
+           "cltv_cost_report.md", "budget_targeting_report.md"]
 
 
 def render_markdown(md):
@@ -592,6 +592,64 @@ def page_calibration():
     st.markdown("\n".join(f"- {x}" for x in cal["conclusion"]))
 
 
+@st.cache_data
+def mean_train_cltv():
+    return core.train_mean_cltv()
+
+
+def page_budget():
+    page_header("Budget targeting",
+                "The campaign can contact only K% of customers. Choose them by churn risk or by expected profit and "
+                "see what each choice earns on the test set (CLTV cost model, calibrated probabilities).")
+    mean_v = mean_train_cltv()
+    ctrl = st.columns(3, gap="large")
+    with ctrl[0]:
+        model = st.selectbox("Model", list(MODELS), format_func=MODELS.get, key="bud_model")
+        K = st.slider("Budget K: % of test customers contacted", 1, 50, 10, key="bud_k")
+    with ctrl[1]:
+        by = st.radio("Ranking", ["risk", "profit"], key="bud_rank",
+                      format_func={"risk": "(i) by churn probability p",
+                                   "profit": "(ii) by expected profit p x accept_rate x CLTV - c_offer"}.get)
+    with ctrl[2]:
+        frac = st.number_input("offer_frac: c_offer as a share of mean training CLTV (assumption)", 0.001, 1.0,
+                               DEFAULT_C_OFFER / mean_v, step=0.005, format="%.4f", key="bud_frac",
+                               help="The default equals the pipeline default c_offer = 100.")
+        accept = st.slider("accept_rate (assumption)", 0.05, 1.0, DEFAULT_ACCEPT, step=0.05, key="bud_accept")
+    cm = CostModel("cltv", c_offer=core.offer_from_frac(frac, mean_v), accept_rate=float(accept))
+    st.caption(f"c_offer = {frac:.4f} x mean training CLTV {mean_v:,.2f} = **{cm.c_offer:,.2f}**.")
+
+    yt, _ = split_arrays(model, "test")
+    _, ptc = split_arrays(model, "test", calibrated=True)
+    vt, ids = cltv_values("test", yt)
+    k = int(round(len(yt) * K / 100))
+    nobody = float(cm.costs(yt, np.zeros(len(yt), bool), vt).sum())
+    res = {}
+    for r in ("risk", "profit"):
+        c = core.budget_contact(ptc, k, r, vt, cm)
+        res[r] = core.summarise(yt, c, cm.costs(yt, c, vt), vt, cm.retained_share())
+        res[r]["profit"] = nobody - res[r]["total_cost"]
+    other = "profit" if by == "risk" else "risk"
+    m = st.columns(4)
+    m[0].metric("Customers contacted", f"{k:,}")
+    m[1].metric("Profit vs contacting nobody", money(res[by]["profit"]),
+                f"{res[by]['profit'] - res[other]['profit']:+,.0f} vs the other ranking", delta_arrow="off",
+                delta_color="normal")
+    m[2].metric("Churners reached", f"{res[by]['tp']:,}", f"{res[by]['tp'] - res[other]['tp']:+,} vs the other ranking",
+                delta_color="off", delta_arrow="off")
+    m[3].metric("CLTV saved (expected)", money(res[by]["cltv_saved"]))
+    st.caption("Profit and churners reached are realised on the test set for illustration; nothing is tuned on test. "
+               "With the same budget, c_offer cancels from the difference between the two rankings. The report "
+               "(budget_targeting_report.md) has the bootstrap confidence intervals.")
+
+    order = core.rank_order(ptc, by, vt, cm)[:k]
+    table = pd.DataFrame({"Rank": np.arange(1, k + 1), "Customer": ids[order], "CLTV": vt[order],
+                          "Churn probability (calibrated)": ptc[order],
+                          "Expected profit of contacting": cm.contact_value(ptc[order], vt[order])})
+    st.subheader(f"Selected customers ({k:,})")
+    show_table(table, {"CLTV": "{:,.0f}", "Churn probability (calibrated)": "{:.1%}",
+                       "Expected profit of contacting": "{:+,.0f}"}, height=420)
+
+
 PAGES = {
     "Overview": page_overview,
     "Model comparison": page_models,
@@ -599,6 +657,7 @@ PAGES = {
     "Sensitivity": page_sensitivity,
     "Calibration": page_calibration,
     "Customer view": page_customer,
+    "Budget targeting": page_budget,
     "EDA": page_eda,
     "Reports": page_reports,
     "LR coefficients": page_coefficients,

@@ -20,8 +20,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # put src/ on the path when run as a script
-from churn.cost.core import (MODELS, SENS_RATIOS, CostModel, cost_args, load_cltv, load_probs,  # noqa: E402
-                             pick_from_totals, summarise, sweep_totals)
+from churn.cost.core import (MODELS, SENS_RATIOS, CostModel, budget_contact, cost_args, load_cltv,  # noqa: E402
+                             load_probs, pick_from_totals, summarise, sweep_totals)
 from churn.cost.empc import PAPER_PARAMS, empc  # noqa: E402
 from churn.paths import ARTIFACTS_DIR  # noqa: E402
 
@@ -48,10 +48,8 @@ def load_model(key):
 
 
 def top_k_contact(p, k):
-    n = int(round(len(p) * k / 100))
-    contact = np.zeros(len(p), bool)
-    contact[np.argsort(-p, kind="mergesort")[:n]] = True
-    return contact
+    """Top k% of customers by risk (core.budget_contact)."""
+    return budget_contact(p, int(round(len(p) * k / 100)))
 
 
 def decisions(cm, d):
@@ -174,6 +172,8 @@ def main():
            "accept_rate": cm.accept_rate, "label": cm.label(), "n_boot": N_BOOT, "seed": SEED, "top_k": TOP_K,
            "sens_accept": SENS_ACCEPT, "sens_offer": SENS_OFFER, "sens_ratios": SENS_RATIOS,
            "empc_beta_strength": EMPC_BETA_STRENGTH, "models": results}
+    if cm.mode == "cltv" and args.offer_frac is not None:
+        out["offer_frac"], out["c_offer_source"] = args.offer_frac, args.c_offer_source
     out_path(cm.mode).write_text(json.dumps(out, indent=2))
     print(f"wrote {out_path(cm.mode).name}")
 

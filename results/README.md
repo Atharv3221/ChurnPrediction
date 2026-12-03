@@ -17,7 +17,7 @@ _Last updated: 2026-12-03 (stage 5)_
 | 4b. Probability calibration experiment | Done (placeholder costs) | [calibration_report.md](calibration_report.md), `plots/calibration_<model>.png` |
 | 5. Per-customer costs from CLTV | Done (c_offer, accept_rate are assumptions) | [cltv_cost_report.md](cltv_cost_report.md), `plots/cltv_cost_vs_contacted.png`, `plots/threshold_stability.png` |
 | 5b. Cost regimes and fixed-budget targeting | Done (c_offer, accept_rate are assumptions) | [budget_targeting_report.md](budget_targeting_report.md), `plots/cost_regime_heatmap_<model>.png`, `plots/budget_targeting_<model>.png` |
-| 6. SHAP analysis | **To do** | – |
+| 6. SHAP explanations (LR, XGBoost) | Done | [shap_report.md](shap_report.md), `plots/shap/` |
 
 ## 1. Data and missing values
 
@@ -165,6 +165,24 @@ offer_frac 0.05, 0.10, 0.20 and 0.30 give c_offer = 220, 440, 881, 1,321.
   model. It reaches fewer churners but more valuable ones. With equal budgets the offer cost cancels from this
   difference; it only decides whether the campaign pays at all.
 
+## 6. SHAP explanations
+
+SHAP values were computed on the test set for Logistic Regression (LinearExplainer, training-set background) and
+XGBoost (TreeExplainer, the 113 trees the model actually uses). They explain the raw log-odds; calibration is
+monotone, so feature rankings are unchanged.
+
+- **Top features.** LR: LogTotalCharges, InternetService_Fiber_optic, Contract_Month_to_month, Contract_Two_year, InternetService_No. XGBoost:
+  Contract_Month_to_month, tenure, FiberNoSupport, Contract_Two_year, InternetService_Fiber_optic. The rank correlation between the two models is
+  0.37; for LR, SHAP and coefficient ranks agree (0.94).
+- **Stated churn reasons.** Agreement is 11.4% (LR) and
+  13.5% (XGBoost), against 12.8% and
+  14.1% with shuffled reasons (p = 0.96 and
+  0.72), so it is no better than chance. This is a weak check: the category mapping is hand-made,
+  reasons are self-reported, and no feature measures competitor offers.
+- **Budget link** (offer_frac 0.10, K = 10%). Customers picked only by the profit ranking have about twice the CLTV
+  of those picked only by the risk ranking (LR 5,357 vs
+  2,686) and a lower churn probability. All are on month-to-month contracts.
+
 ## Files in this folder
 
 | File | Contents |
@@ -177,7 +195,8 @@ offer_frac 0.05, 0.10, 0.20 and 0.30 give c_offer = 220, 440, 881, 1,321.
 | `calibration_report.md` | Platt/isotonic calibration, reliability, textbook-vs-swept threshold at every cost ratio |
 | `cltv_cost_report.md` | Stage 5: CLTV join and stats, decision rules, bootstrap, sensitivity, EMPC, threshold stability |
 | `budget_targeting_report.md` | Cost regimes (offer_frac x accept_rate) and fixed-budget targeting, with bootstrap CIs |
-| `plots/` | EDA charts, validation cost curves, reliability diagrams, CLTV cost-vs-contacted, threshold stability, cost-regime heatmaps, budget targeting |
+| `shap_report.md` | Stage 6: SHAP global/local explanations, rank comparison, churn-reason agreement, budget link |
+| `plots/` | EDA charts, validation cost curves, reliability diagrams, CLTV cost-vs-contacted, threshold stability, cost-regime heatmaps, budget targeting; `plots/shap/` for SHAP |
 
 ## How to reproduce
 
@@ -195,8 +214,6 @@ The pipeline uses the project virtual environment in `venv/`, with dependencies 
 1. Replace the c_offer and accept_rate assumptions with measured campaign figures and rerun
    (`./run_pipeline.sh --c-offer X --accept-rate Y`). With calibrated probabilities, the per-customer Bayes rule
    needs no re-sweep.
-2. SHAP analysis:
-   - LinearExplainer for the selected Logistic Regression.
-   - TreeExplainer for XGBoost, to compare against it.
-   - Summary, dependence and per-customer waterfall plots.
-   - Check explanations against `../artifacts/churn_reasons.csv` (never used as a feature).
+2. Counterfactual / recourse recommendations: which changes (e.g. contract type, support add-ons) would lower a
+   customer's churn risk, and at what cost.
+3. A time-aware or cross-validated evaluation; every result here comes from one split with about 280 test churners.

@@ -3,7 +3,7 @@
 ## Goal
 Cost-sensitive, explainable churn prediction on the IBM Telco Customer Churn dataset (7,043 customers, 26.5% churn).
 Decision thresholds minimise expected business cost (missed churners vs unneeded retention offers), with flat
-costs (baseline) or per-customer costs from CLTV (stage 5). SHAP explanations are planned for the selected model.
+costs (baseline) or per-customer costs from CLTV (stage 5). SHAP explanations of LR and XGBoost (stage 6).
 
 ## Folder map
 ```
@@ -21,11 +21,16 @@ src/churn/cost/              core.py (ALL cost logic: flat functions, CostModel 
                              cost flags), cost_<model>.py (thin wrappers), cost_compare.py (selection + bootstrap),
                              calibration.py, decision_rules.py (stage 5 rules, both modes), empc.py (EMPC metric),
                              threshold_stability.py, budget_targeting.py (cost regimes + fixed-budget targeting)
+src/churn/explain/           shap_lr.py (LinearExplainer, std features, training background), shap_xgb.py
+                             (TreeExplainer, raw features, first n_trees_used trees only), shap_analysis.py,
+                             reason_map.py (hand-made reason/feature categories), agreement.py, common.py
 src/churn/reporting/         build_all_results.py (writes results/all-result.md), cltv_report.py (cltv_cost_report.md),
-                             budget_report.py (budget_targeting_report.md)
+                             budget_report.py (budget_targeting_report.md), shap_report.py (shap_report.md)
 artifacts/                   model binaries, *_probs.csv (split,y_true,proba), *_probs_calibrated.csv (same format),
                              cost_*.json, calibration.json, decision_rules_{flat,cltv}.json, threshold_stability.json, budget_targeting.json,
-                             cltv_join.json, churn_reasons.csv (for checking SHAP later; NEVER a feature),
+                             cltv_join.json, churn_reasons.csv (for checking SHAP; NEVER a feature),
+                             shap_<model>_values.csv (test row x feature, log-odds), shap_<model>_meta.json,
+                             shap_analysis.json
                              xgboost_metrics.json
 results/                     every human-readable output: *.md, *.txt, plots/, README.md, all-result.md
 tests/                       pytest (pytest.ini puts src/ on the path)
@@ -73,7 +78,10 @@ Keep `run_pipeline.sh` and `run_pipeline.bat` in sync when stages change.
   than a swept global threshold. Cost regimes (results/budget_targeting_report.md): the per-customer rule wins
   significantly only in the selective regime (offer_frac / accept_rate about 0.33-0.67), never loses significantly;
   with a fixed budget, ranking by expected profit beats ranking by risk (significant at K = 10% and 15% for all models).
-  Stage 6 (SHAP) is still to do.
+- Stage 6 is done (results/shap_report.md). SHAP explains the raw log-odds of the uncalibrated models on the TEST set;
+  calibration is monotone, so rankings are unaffected. The XGBoost file holds 163 rounds but predictions use the first
+  n_trees_used (113): always explain exactly those. Reason agreement does not beat the permutation baseline; treat the
+  reason check as weak (hand-made mapping, self-reported reasons). Plots go in results/plots/shap/.
 - New paths go in `src/churn/paths.py`; scripts import from there, never hard-code or use relative paths.
 - `results/all-result.md` is generated: don't edit it by hand. New reports must be added to `build_all_results.py`.
 - The app is read-only: it never retrains, it recomputes costs from the saved probabilities.

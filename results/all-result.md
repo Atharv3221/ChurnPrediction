@@ -12,7 +12,8 @@ _Generated 2026-12-03 by `build_all_results.py` from the reports in `results/`. 
 - [6. Probability Calibration](#6-probability-calibration)
 - [7. Stage 5: Per-Customer (CLTV) Costs](#7-stage-5-per-customer-cltv-costs)
 - [8. Cost Regimes and Fixed-Budget Targeting](#8-cost-regimes-and-fixed-budget-targeting)
-- [9. Reproducing the Results](#9-reproducing-the-results)
+- [9. Stage 6: SHAP Explanations](#9-stage-6-shap-explanations)
+- [10. Reproducing the Results](#10-reproducing-the-results)
 
 ## 1. Project Overview & Progress
 
@@ -35,7 +36,7 @@ _Last updated: 2026-12-03 (stage 5)_
 | 4b. Probability calibration experiment | Done (placeholder costs) | [calibration_report.md](calibration_report.md), `plots/calibration_<model>.png` |
 | 5. Per-customer costs from CLTV | Done (c_offer, accept_rate are assumptions) | [cltv_cost_report.md](cltv_cost_report.md), `plots/cltv_cost_vs_contacted.png`, `plots/threshold_stability.png` |
 | 5b. Cost regimes and fixed-budget targeting | Done (c_offer, accept_rate are assumptions) | [budget_targeting_report.md](budget_targeting_report.md), `plots/cost_regime_heatmap_<model>.png`, `plots/budget_targeting_<model>.png` |
-| 6. SHAP analysis | **To do** | – |
+| 6. SHAP explanations (LR, XGBoost) | Done | [shap_report.md](shap_report.md), `plots/shap/` |
 
 #### 1. Data and missing values
 
@@ -183,6 +184,24 @@ offer_frac 0.05, 0.10, 0.20 and 0.30 give c_offer = 220, 440, 881, 1,321.
   model. It reaches fewer churners but more valuable ones. With equal budgets the offer cost cancels from this
   difference; it only decides whether the campaign pays at all.
 
+#### 6. SHAP explanations
+
+SHAP values were computed on the test set for Logistic Regression (LinearExplainer, training-set background) and
+XGBoost (TreeExplainer, the 113 trees the model actually uses). They explain the raw log-odds; calibration is
+monotone, so feature rankings are unchanged.
+
+- **Top features.** LR: LogTotalCharges, InternetService_Fiber_optic, Contract_Month_to_month, Contract_Two_year, InternetService_No. XGBoost:
+  Contract_Month_to_month, tenure, FiberNoSupport, Contract_Two_year, InternetService_Fiber_optic. The rank correlation between the two models is
+  0.37; for LR, SHAP and coefficient ranks agree (0.94).
+- **Stated churn reasons.** Agreement is 11.4% (LR) and
+  13.5% (XGBoost), against 12.8% and
+  14.1% with shuffled reasons (p = 0.96 and
+  0.72), so it is no better than chance. This is a weak check: the category mapping is hand-made,
+  reasons are self-reported, and no feature measures competitor offers.
+- **Budget link** (offer_frac 0.10, K = 10%). Customers picked only by the profit ranking have about twice the CLTV
+  of those picked only by the risk ranking (LR 5,357 vs
+  2,686) and a lower churn probability. All are on month-to-month contracts.
+
 #### Files in this folder
 
 | File | Contents |
@@ -195,7 +214,8 @@ offer_frac 0.05, 0.10, 0.20 and 0.30 give c_offer = 220, 440, 881, 1,321.
 | `calibration_report.md` | Platt/isotonic calibration, reliability, textbook-vs-swept threshold at every cost ratio |
 | `cltv_cost_report.md` | Stage 5: CLTV join and stats, decision rules, bootstrap, sensitivity, EMPC, threshold stability |
 | `budget_targeting_report.md` | Cost regimes (offer_frac x accept_rate) and fixed-budget targeting, with bootstrap CIs |
-| `plots/` | EDA charts, validation cost curves, reliability diagrams, CLTV cost-vs-contacted, threshold stability, cost-regime heatmaps, budget targeting |
+| `shap_report.md` | Stage 6: SHAP global/local explanations, rank comparison, churn-reason agreement, budget link |
+| `plots/` | EDA charts, validation cost curves, reliability diagrams, CLTV cost-vs-contacted, threshold stability, cost-regime heatmaps, budget targeting; `plots/shap/` for SHAP |
 
 #### How to reproduce
 
@@ -213,11 +233,9 @@ The pipeline uses the project virtual environment in `venv/`, with dependencies 
 1. Replace the c_offer and accept_rate assumptions with measured campaign figures and rerun
    (`./run_pipeline.sh --c-offer X --accept-rate Y`). With calibrated probabilities, the per-customer Bayes rule
    needs no re-sweep.
-2. SHAP analysis:
-   - LinearExplainer for the selected Logistic Regression.
-   - TreeExplainer for XGBoost, to compare against it.
-   - Summary, dependence and per-customer waterfall plots.
-   - Check explanations against `../artifacts/churn_reasons.csv` (never used as a feature).
+2. Counterfactual / recourse recommendations: which changes (e.g. contract type, support add-ons) would lower a
+   customer's churn risk, and at what cost.
+3. A time-aware or cross-validated evaluation; every result here comes from one split with about 280 test churners.
 
 ## 2. Exploratory Data Analysis
 
@@ -1909,12 +1927,229 @@ Bootstrap: in every resample each ranking again contacts exactly K% of the resam
 - **The offer cost does not change which ranking wins** at a fixed budget (it cancels), but it decides whether the campaign pays at all: with offer_frac 0.2 some campaigns lose money (K = 10% (risk ranking), K = 15% (risk ranking), K = 20% (profit ranking), K = 20% (risk ranking), K = 30% (profit ranking), K = 30% (risk ranking) for at least one model), so a larger budget is not always better.
 - c_offer and accept_rate are assumptions; the regime map shows which values would change the decision.
 
-## 9. Reproducing the Results
+## 9. Stage 6: SHAP Explanations
+
+### Stage 6 – SHAP Explanations
+
+Generated by `src/churn/reporting/shap_report.py` from the outputs of `src/churn/explain/shap_lr.py`, `shap_xgb.py` and `shap_analysis.py`. The scripts use only the saved models, probabilities and feature files; nothing is retrained. All SHAP values are computed on the **test** set.
+
+#### Method
+
+- **Logistic Regression:** LinearExplainer on the std (StandardScaler) features the model was trained on, background = training set (n=4929).
+- **XGBoost:** TreeExplainer (tree_path_dependent) on the raw (unscaled) features. The saved booster also holds the rounds trained after the best iteration; predictions use the first 113 trees, so the explainer is given exactly those (checked against the saved test probabilities, max error 1.4e-07).
+- SHAP values explain the model's **raw output, the log-odds of the uncalibrated model**. The calibrated probabilities used by the cost rules are a monotone transformation of that output (Platt or isotonic), so calibration does not change which features drive a prediction or their ranking.
+- Additivity (base value + sum of SHAP = model log-odds) holds to 1.3e-15 (LR) and 1.7e-06 (XGBoost).
+- Plots show the **raw (unscaled) feature values** for readability; for LR the SHAP values themselves come from the standardised inputs.
+
+#### Global explanations
+
+##### Logistic Regression
+
+Base value (mean log-odds): -0.6593.
+
+![Logistic Regression beeswarm](plots/shap/beeswarm_logistic_regression.png)
+
+![Logistic Regression mean SHAP](plots/shap/bar_logistic_regression.png)
+
+![Logistic Regression dependence](plots/shap/dependence_logistic_regression.png)
+
+##### XGBoost
+
+Base value (mean log-odds): 0.0080.
+
+![XGBoost beeswarm](plots/shap/beeswarm_xgboost.png)
+
+![XGBoost mean SHAP](plots/shap/bar_xgboost.png)
+
+![XGBoost dependence](plots/shap/dependence_xgboost.png)
+
+Top 5 features by mean |SHAP| on test: **Logistic Regression**: LogTotalCharges, InternetService_Fiber_optic, Contract_Month_to_month, Contract_Two_year, InternetService_No; **XGBoost**: Contract_Month_to_month, tenure, FiberNoSupport, Contract_Two_year, InternetService_Fiber_optic.
+
+#### Feature rankings compared
+
+Top 15 features by LR mean |SHAP|, with their rank (out of 34) by LR mean |SHAP|, XGBoost mean |SHAP| and LR |coefficient| (standardised continuous features, 0/1 binaries).
+
+| Feature | LR SHAP rank | XGBoost SHAP rank | LR coefficient rank | LR mean abs SHAP | XGBoost mean abs SHAP | LR coefficient |
+|---|---:|---:|---:|---:|---:|---:|
+| LogTotalCharges | 1 | 11 | 5 | 0.583 | 0.085 | -0.731 |
+| InternetService_Fiber_optic | 2 | 5 | 3 | 0.432 | 0.170 | +0.875 |
+| Contract_Month_to_month | 3 | 1 | 4 | 0.386 | 0.671 | +0.781 |
+| Contract_Two_year | 4 | 4 | 2 | 0.375 | 0.173 | -1.029 |
+| InternetService_No | 5 | 10 | 1 | 0.364 | 0.092 | -1.087 |
+| NumServices | 6 | 30 | 6 | 0.360 | 0.004 | +0.442 |
+| PaperlessBilling | 7 | 9 | 10 | 0.174 | 0.115 | +0.361 |
+| TechSupport | 8 | 18 | 8 | 0.166 | 0.031 | -0.406 |
+| OnlineSecurity | 9 | 16 | 9 | 0.158 | 0.035 | -0.383 |
+| tenure | 10 | 2 | 18 | 0.121 | 0.379 | -0.139 |
+| OnlineBackup | 11 | 22 | 12 | 0.116 | 0.018 | -0.257 |
+| StreamingMovies | 12 | 13 | 13 | 0.106 | 0.072 | +0.224 |
+| PaymentMethod_Mailed_check | 13 | 28 | 11 | 0.100 | 0.004 | -0.287 |
+| StreamingTV | 14 | 17 | 14 | 0.082 | 0.032 | +0.175 |
+| Dependents | 15 | 14 | 15 | 0.073 | 0.038 | -0.171 |
+
+| Spearman rank correlation | All features | Top 15 (by LR SHAP) |
+|---|---:|---:|
+| LR SHAP vs XGBoost SHAP | 0.365 | 0.504 |
+| LR SHAP vs LR coefficient | 0.939 | 0.857 |
+| XGBoost SHAP vs LR coefficient | 0.310 | 0.286 |
+
+#### Example customers
+
+For each model, one customer from each group at the model's flat validation-selected threshold (`artifacts/cost_<model>.json`): the one whose churn probability is closest to the group median, i.e. a typical case rather than an extreme one. Probabilities are the uncalibrated model outputs that threshold applies to. Drivers = the five largest |SHAP| contributions (positive pushes towards churn).
+
+##### Logistic Regression (threshold 0.45)
+
+| Group | Test row | Customer | p | Main drivers (feature = value: SHAP) |
+|---|---:|---|---:|---|
+| caught churner (TP) | 769 | 9050-QLROH | 0.787 | InternetService_Fiber_optic = 1: +0.49; Contract_Month_to_month = 1: +0.35; Contract_Two_year = 0: +0.25; InternetService_No = 0: +0.24; LogTotalCharges = 7.38: -0.21 |
+| missed churner (FN) | 98 | 9039-RBEEE | 0.318 | PhoneService = 0: +0.38; InternetService_Fiber_optic = 0: -0.38; Contract_Month_to_month = 1: +0.35; TechSupport = 1: -0.29; LogTotalCharges = 7.54: -0.28 |
+| flagged non-churner (FP) | 459 | 6704-UTUKK | 0.662 | PhoneService = 0: +0.38; InternetService_Fiber_optic = 0: -0.38; Contract_Month_to_month = 1: +0.35; Contract_Two_year = 0: +0.25; InternetService_No = 0: +0.24 |
+
+![Logistic Regression TP](plots/shap/waterfall_logistic_regression_tp.png)
+
+![Logistic Regression FN](plots/shap/waterfall_logistic_regression_fn.png)
+
+![Logistic Regression FP](plots/shap/waterfall_logistic_regression_fp.png)
+
+##### XGBoost (threshold 0.44)
+
+| Group | Test row | Customer | p | Main drivers (feature = value: SHAP) |
+|---|---:|---|---:|---|
+| caught churner (TP) | 773 | 2386-LAHRK | 0.762 | tenure = 1: +0.70; Contract_Month_to_month = 1: +0.56; FiberNoSupport = 0: -0.21; InternetService_Fiber_optic = 0: -0.18; PaymentMethod_Electronic_check = 0: -0.15 |
+| missed churner (FN) | 531 | 6682-QJDGB | 0.304 | Contract_Month_to_month = 1: +0.46; tenure = 40: -0.44; InternetService_Fiber_optic = 0: -0.24; FiberNoSupport = 0: -0.16; PaymentMethod_Electronic_check = 0: -0.13 |
+| flagged non-churner (FP) | 677 | 3587-PMCOY | 0.630 | Contract_Month_to_month = 0: -0.91; AvgMonthlyCharge = 106.50: +0.37; MonthlyCharges = 98.90: +0.23; tenure = 10: +0.22; PaymentMethod_Electronic_check = 1: +0.20 |
+
+![XGBoost TP](plots/shap/waterfall_xgboost_tp.png)
+
+![XGBoost FN](plots/shap/waterfall_xgboost_fn.png)
+
+![XGBoost FP](plots/shap/waterfall_xgboost_fp.png)
+
+#### Agreement with stated churn reasons
+
+> **This is a weak check.** The reason categories and the feature categories below are a hand-made judgement, and churn reasons are self-reported. No model feature measures what competitors offer, so churners who give a competitor reason cannot agree by construction. Churn Reason is never a model input.
+
+Test churners: 280 (missing reason: 0).
+
+##### Stated reasons (test churners)
+
+| Churn Reason | Count | Category |
+|---|---:|---|
+| Attitude of support person | 35 | support |
+| Competitor offered higher download speeds | 29 | competitor |
+| Don't know | 28 | other |
+| Competitor had better devices | 25 | competitor |
+| Competitor offered more data | 22 | competitor |
+| Price too high | 20 | price |
+| Attitude of service provider | 20 | support |
+| Competitor made better offer | 16 | competitor |
+| Service dissatisfaction | 13 | product/service |
+| Lack of self-service on Website | 12 | support |
+| Network reliability | 10 | product/service |
+| Extra data charges | 9 | price |
+| Long distance charges | 8 | price |
+| Product dissatisfaction | 7 | product/service |
+| Lack of affordable download/upload speed | 7 | price |
+| Moved | 7 | other |
+| Limited range of services | 6 | product/service |
+| Poor expertise of phone support | 4 | support |
+| Poor expertise of online support | 2 | support |
+
+| Category | Test churners |
+|---|---:|
+| price | 44 |
+| competitor | 92 |
+| product/service | 36 |
+| support | 73 |
+| other | 35 |
+
+##### Reason → category (all reasons)
+
+| Churn Reason | Category |
+|---|---|
+| Extra data charges | price |
+| Lack of affordable download/upload speed | price |
+| Long distance charges | price |
+| Price too high | price |
+| Competitor had better devices | competitor |
+| Competitor made better offer | competitor |
+| Competitor offered higher download speeds | competitor |
+| Competitor offered more data | competitor |
+| Limited range of services | product/service |
+| Network reliability | product/service |
+| Product dissatisfaction | product/service |
+| Service dissatisfaction | product/service |
+| Attitude of service provider | support |
+| Attitude of support person | support |
+| Lack of self-service on Website | support |
+| Poor expertise of online support | support |
+| Poor expertise of phone support | support |
+| Deceased | other |
+| Don't know | other |
+| Moved | other |
+
+##### Feature → category (all features)
+
+| Category | Features |
+|---|---|
+| price | AvgMonthlyCharge, ChargeIncrease, MonthlyCharges |
+| competitor | (none) |
+| product/service | DeviceProtection, FiberNoSupport, InternetService_DSL, InternetService_Fiber_optic, InternetService_No, MultipleLines, NumAddonServices, NumServices, OnlineBackup, PhoneService, StreamingMovies, StreamingTV |
+| support | OnlineSecurity, TechSupport |
+| other | (none) |
+| none | Contract_Month_to_month, Contract_One_year, Contract_Two_year, Dependents, IsAutoPayment, IsNewCustomer, LivesAlone, LogTotalCharges, PaperlessBilling, Partner, PaymentMethod_Bank_transfer_automatic, PaymentMethod_Credit_card_automatic, PaymentMethod_Electronic_check, PaymentMethod_Mailed_check, SeniorCitizen, gender, tenure |
+
+##### Agreement vs permutation baseline
+
+A churner agrees when any of their top-3 **positive** SHAP features falls in the category of their stated reason. Churners with an 'other' reason are excluded. Baseline: reasons shuffled among the evaluated churners (1,000 permutations, seed 42, category counts kept); p-value = share of permutations at least as high as observed.
+
+| Model | Category | Churners | Agreement | Permutation mean | p-value |
+|---|---|---:|---:|---:|---:|
+| Logistic Regression | **overall** | 245 | 11.4% | 12.8% | 0.964 |
+| Logistic Regression | **overall without competitor** | 153 | 18.3% | 20.1% | 0.958 |
+| Logistic Regression | competitor | 92 | 0.0% | 0.0% | 1.000 |
+| Logistic Regression | price | 44 | 0.0% | 0.0% | 1.000 |
+| Logistic Regression | product/service | 36 | 77.8% | 86.9% | 0.964 |
+| Logistic Regression | support | 73 | 0.0% | 0.0% | 1.000 |
+| XGBoost | **overall** | 245 | 13.5% | 14.1% | 0.716 |
+| XGBoost | **overall without competitor** | 153 | 21.6% | 22.3% | 0.672 |
+| XGBoost | competitor | 92 | 0.0% | 0.0% | 1.000 |
+| XGBoost | price | 44 | 25.0% | 18.4% | 0.148 |
+| XGBoost | product/service | 36 | 61.1% | 73.7% | 0.975 |
+| XGBoost | support | 73 | 0.0% | 0.0% | 1.000 |
+
+#### Link to budget targeting
+
+Calibrated probabilities, accept_rate 0.3, offer_frac 0.1 (c_offer 440.48), budget K = 10% of test customers. Customers picked by the expected-profit ranking but not the risk ranking (profit only), the reverse (risk only), and by both. 'Churned' is the realised test outcome, shown for context. Mean |SHAP| is for the model's top 5 features.
+
+##### Logistic Regression (k = 106)
+
+| Group | n | Mean CLTV | Mean p (calibrated) | Churned | Month-to-month | One year | Two year | abs SHAP LogTotalCharges | abs SHAP InternetService_Fiber_optic | abs SHAP Contract_Month_to_month | abs SHAP Contract_Two_year | abs SHAP InternetService_No |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Profit only | 46 | 5,357 | 0.565 | 52% | 100% | 0% | 0% | 0.49 | 0.48 | 0.35 | 0.25 | 0.24 |
+| Risk only | 46 | 2,686 | 0.743 | 72% | 100% | 0% | 0% | 0.76 | 0.48 | 0.35 | 0.25 | 0.24 |
+| Both | 60 | 4,736 | 0.763 | 85% | 100% | 0% | 0% | 0.81 | 0.48 | 0.35 | 0.25 | 0.24 |
+
+##### XGBoost (k = 106)
+
+| Group | n | Mean CLTV | Mean p (calibrated) | Churned | Month-to-month | One year | Two year | abs SHAP Contract_Month_to_month | abs SHAP tenure | abs SHAP FiberNoSupport | abs SHAP Contract_Two_year | abs SHAP InternetService_Fiber_optic |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Profit only | 49 | 5,292 | 0.580 | 59% | 100% | 0% | 0% | 0.52 | 0.32 | 0.28 | 0.07 | 0.18 |
+| Risk only | 49 | 2,774 | 0.724 | 78% | 100% | 0% | 0% | 0.54 | 0.43 | 0.32 | 0.07 | 0.17 |
+| Both | 57 | 4,604 | 0.802 | 74% | 100% | 0% | 0% | 0.56 | 0.53 | 0.35 | 0.07 | 0.15 |
+
+#### Conclusions
+
+- **The two models rely on different features.** LR ranks LogTotalCharges, InternetService_Fiber_optic, Contract_Month_to_month highest; XGBoost ranks Contract_Month_to_month, tenure, FiberNoSupport highest. Over all features the Spearman correlation of the SHAP rankings is 0.37. For LR, SHAP and |coefficient| rankings agree closely (0.94), as expected for a linear model; they differ only through the spread of each feature.
+- **Stated churn reasons are not recovered.** Agreement between top SHAP features and the stated reason does not beat the shuffled-reason baseline for either model (Logistic Regression 11.4% vs 12.8%, p = 0.96; XGBoost 13.5% vs 14.1%, p = 0.72). Product/service features appear in almost every churner's top features, so that category 'agrees' often, but no more than it does with shuffled reasons. Logistic Regression: price 0%, product/service 78%, support 0%; XGBoost: price 25%, product/service 61%, support 0%. With a hand-made mapping and self-reported reasons, this neither validates nor refutes the explanations.
+- **Profit ranking picks valuable, less certain churners.** With LR, the customers only the profit ranking picks have mean CLTV 5,357 vs 2,686 and mean churn probability 0.57 vs 0.74 (XGBoost: 5,292 vs 2,774). Contract does not separate the groups: all selected customers are on month-to-month contracts.
+
+## 10. Reproducing the Results
 
 ```bash
 ./run_pipeline.sh                        # full pipeline (EDA → features → CLTV join → models → flat cost → calibration
                                          #   → decision rules (flat + cltv) → threshold stability → budget targeting
-                                         #   → reports)
+                                         #   → SHAP explanations → reports)
 ./run_pipeline.sh --c-fn 800 --c-fp 50   # other flat costs
 ./run_pipeline.sh --c-offer 50 --accept-rate 0.5   # other CLTV-mode assumptions
 ./run_pipeline.sh --offer-frac 0.1                 # c_offer = 0.1 x mean training-set CLTV

@@ -15,10 +15,10 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # put src/ on the path when run as a script
+from churn.cost.core import MODELS  # noqa: E402
 from churn.paths import ARTIFACTS_DIR, RESULTS_DIR  # noqa: E402
 
 ART = ARTIFACTS_DIR
-MODELS = {"logistic_regression": "Logistic Regression", "mlp": "MLP", "xgboost": "XGBoost"}
 N_BOOT = 5000
 SEED = 42
 

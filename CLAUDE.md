@@ -23,14 +23,15 @@ src/churn/cost/              core.py (ALL cost logic: flat functions, CostModel 
                              threshold_stability.py, budget_targeting.py (cost regimes + fixed-budget targeting)
 src/churn/explain/           shap_lr.py (LinearExplainer, std features, training background), shap_xgb.py
                              (TreeExplainer, raw features, first n_trees_used trees only), shap_analysis.py,
-                             reason_map.py (hand-made reason/feature categories), agreement.py, common.py
+                             reason_map.py (hand-made reason/feature categories), agreement.py, common.py,
+                             feature_groups.py (every feature in exactly one group), grouped_shap.py
 src/churn/reporting/         build_all_results.py (writes results/all-result.md), cltv_report.py (cltv_cost_report.md),
                              budget_report.py (budget_targeting_report.md), shap_report.py (shap_report.md)
 artifacts/                   model binaries, *_probs.csv (split,y_true,proba), *_probs_calibrated.csv (same format),
                              cost_*.json, calibration.json, decision_rules_{flat,cltv}.json, threshold_stability.json, budget_targeting.json,
                              cltv_join.json, churn_reasons.csv (for checking SHAP; NEVER a feature),
                              shap_<model>_values.csv (test row x feature, log-odds), shap_<model>_meta.json,
-                             shap_analysis.json
+                             shap_analysis.json, shap_<model>_grouped.csv, shap_grouped.json
                              xgboost_metrics.json
 results/                     every human-readable output: *.md, *.txt, plots/, README.md, all-result.md
 tests/                       pytest (pytest.ini puts src/ on the path)

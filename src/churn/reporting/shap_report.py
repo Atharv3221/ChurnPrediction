@@ -13,7 +13,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # put src/ on the path when run as a script
 from churn.explain.common import SHAP_MODELS, load_shap  # noqa: E402
 from churn.explain.reason_map import CATEGORIES  # noqa: E402
-from churn.paths import RESULTS_DIR, SHAP_ANALYSIS  # noqa: E402
+from churn.paths import ARTIFACTS_DIR, RESULTS_DIR, SHAP_ANALYSIS  # noqa: E402
 
 OUT_MD = RESULTS_DIR / "shap_report.md"
 GROUP_LABEL = {"TP": "caught churner (TP)", "FN": "missed churner (FN)", "FP": "flagged non-churner (FP)"}
@@ -21,6 +21,50 @@ GROUP_LABEL = {"TP": "caught churner (TP)", "FN": "missed churner (FN)", "FP": "
 
 def fmt_value(v):
     return f"{v:g}" if float(v).is_integer() else f"{v:,.2f}"
+
+
+def grouped_section(rs):
+    """'Grouped SHAP' section from artifacts/shap_grouped.json (written by grouped_shap.py)."""
+    path = ARTIFACTS_DIR / "shap_grouped.json"
+    if not path.exists():
+        return []
+    g = json.loads(path.read_text())
+    sp, mods = g["spearman"], g["models"]
+    groups = list(g["groups"])
+    L = ["## Grouped SHAP\n",
+         "Related features are grouped (`src/churn/explain/feature_groups.py`, every feature in exactly one group) and "
+         "each customer's SHAP values are summed within a group, so a group's value is its total contribution to the "
+         "log-odds; the grouped values still add up to the customer's total. Mean |grouped SHAP| can be smaller than "
+         "the sum of the members' own mean |SHAP| when members push in opposite directions (for example the one-hot "
+         "columns of one variable).\n",
+         "| Group | Features | LR mean abs grouped SHAP | LR rank | XGBoost mean abs grouped SHAP | XGBoost rank |",
+         "|---|---|---:|---:|---:|---:|"]
+    lr, xg = mods["logistic_regression"], mods["xgboost"]
+    for grp in sorted(groups, key=lambda x: lr["rank"][x]):
+        L.append(f"| {grp} | {', '.join(g['groups'][grp])} | {lr['mean_abs_grouped'][grp]:.3f} | {lr['rank'][grp]} | "
+                 f"{xg['mean_abs_grouped'][grp]:.3f} | {xg['rank'][grp]} |")
+    L += ["", "![LR grouped SHAP](plots/shap/grouped_bar_logistic_regression.png)\n",
+          "![XGBoost grouped SHAP](plots/shap/grouped_bar_xgboost.png)\n",
+          "| Agreement between LR and XGBoost rankings | Items | Spearman | p-value |", "|---|---:|---:|---:|",
+          f"| Feature level | {sp['n_features']} features | {sp['feature_level']:.3f} | {sp['feature_level_p']:.3f} |",
+          f"| Group level | {sp['n_groups']} groups | {sp['group_level']:.3f} | {sp['group_level_p']:.3f} |", ""]
+    top3 = {m: sorted(groups, key=lambda x: mods[m]["rank"][x])[:3] for m in mods}
+    same_top3 = set(top3["logistic_regression"]) == set(top3["xgboost"])
+    diff = max(groups, key=lambda x: abs(lr["rank"][x] - xg["rank"][x]))
+    L.append(f"The models agree more on *which kinds* of information matter than on individual features "
+             f"(Spearman {sp['group_level']:.2f} for groups vs {sp['feature_level']:.2f} for features). "
+             + (f"Both put {', '.join(sorted(top3['logistic_regression']))} in their top three groups. "
+                if same_top3 else
+                f"Top three groups: LR {', '.join(top3['logistic_regression'])}; XGBoost {', '.join(top3['xgboost'])}. ")
+             + f"The largest disagreement is '{diff}' (rank {lr['rank'][diff]} for LR, {xg['rank'][diff]} for XGBoost). "
+             f"With only {sp['n_groups']} groups the group-level correlation is imprecise (p = {sp['group_level_p']:.2f}).\n")
+    n_comp = rs["category_counts"].get("competitor", 0)
+    n_expl = sum(n for c, n in rs["category_counts"].items() if c != "other")
+    L.append(f"> **Competitor reasons cannot be explained by any model on this dataset.** {n_comp} of the {n_expl} test "
+             f"churners with an explainable reason ({n_comp / n_expl:.0%}) name a competitor (better offer, devices, "
+             "data or speeds). None of the features describes what competitors offer, so no model built on these data "
+             "can attribute those churns to their stated cause, however it is grouped.\n")
+    return L
 
 
 def main():
@@ -70,6 +114,7 @@ def main():
         L.append(f"| {lab} | {ranks['spearman'][k]['all_features']:.3f} | {ranks['spearman'][k]['top15_by_lr_shap']:.3f} |")
     L.append("")
 
+    L += grouped_section(rs)
     L += ["## Example customers\n",
           "For each model, one customer from each group at the model's flat validation-selected threshold "
           "(`artifacts/cost_<model>.json`): the one whose churn probability is closest to the group median, i.e. a "

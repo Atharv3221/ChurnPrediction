@@ -10,7 +10,8 @@ _Generated 2026-12-03 by `build_all_results.py` from the reports in `results/`. 
 - [4. Model Results](#4-model-results)
 - [5. Cost-Sensitive Analysis](#5-cost-sensitive-analysis)
 - [6. Probability Calibration](#6-probability-calibration)
-- [7. Reproducing the Results](#7-reproducing-the-results)
+- [7. Stage 5: Per-Customer (CLTV) Costs](#7-stage-5-per-customer-cltv-costs)
+- [8. Reproducing the Results](#8-reproducing-the-results)
 
 ## 1. Project Overview & Progress
 
@@ -20,7 +21,7 @@ Telco customer churn prediction with **cost-sensitive decision thresholds** and 
 Every human-readable output of the project lives in this folder. Model binaries and prediction files stay in
 `../artifacts/` because the scripts read them as inputs.
 
-_Last updated: 2026-12-03_
+_Last updated: 2026-12-03 (stage 5)_
 
 #### Progress
 
@@ -31,7 +32,7 @@ _Last updated: 2026-12-03_
 | 3. Imbalance-aware models (LogReg, MLP, XGBoost) | Done | [logistic_regression.md](logistic_regression.md), [mlp.md](mlp.md), [xgboost.md](xgboost.md) |
 | 4. Cost-sensitive threshold selection | Done (placeholder costs) | [cost_comparison.md](cost_comparison.md), `cost_<model>.md` |
 | 4b. Probability calibration experiment | Done (placeholder costs) | [calibration_report.md](calibration_report.md), `plots/calibration_<model>.png` |
-| 5. Real business costs (C_FN, C_FP) | **To do** | rerun stage 4 with real values |
+| 5. Per-customer costs from CLTV | Done (c_offer, accept_rate are assumptions) | [cltv_cost_report.md](cltv_cost_report.md), `plots/cltv_cost_vs_contacted.png`, `plots/threshold_stability.png` |
 | 6. SHAP analysis | **To do** | – |
 
 #### 1. Data and missing values
@@ -128,6 +129,44 @@ the threshold swept on validation.
   with the lower validation Brier score. The model selection above is unchanged; it still uses the uncalibrated
   probabilities.
 
+#### 5. Per-customer costs from CLTV (stage 5)
+
+The flat C_FN/C_FP costs above are kept as the **baseline**. Stage 5 adds a per-customer cost model built on IBM's
+CLTV score, joined by customer ID from the 33-column release. All 7,043 customers matched and there were
+0 label mismatches. Only CLTV is used, and only as a cost input; the 34 model features are
+unchanged and no model was retrained.
+
+| Outcome for customer i | Cost |
+|---|---|
+| Missed churner | CLTV_i |
+| Contacted churner | c_offer + (1 - accept_rate) x CLTV_i |
+| Contacted non-churner | c_offer |
+
+**c_offer = 100 and accept_rate = 0.3 are assumptions** (flags `--c-offer`, `--accept-rate`). CLTV ranges from
+2,003 to 6,500 (median 4,527); churners'
+median is 4,238 and non-churners' is 4,620.
+
+Test cost under each rule. The last column is (a) - (b, calibrated) from a 5,000-resample paired bootstrap.
+
+| Model | (a) global threshold swept on val | (b) per-customer Bayes, calibrated | (b) Bayes, uncalibrated | (a) - (b cal) [95% CI] |
+|---|---:|---:|---:|---:|
+| Logistic Regression | 874,695 (t = 0.09) | 873,231 | 878,937 | +1,464 [-5,164, +7,143] |
+| MLP | 873,995 (t = 0.09) | 871,831 | 878,813 | +2,164 [-4,606, +7,969] |
+| XGBoost | 874,075 (t = 0.13) | 871,367 | 881,230 | +2,708 [-929, +7,252] |
+
+For reference: contacting nobody costs 1,132,136 and contacting everyone 898,195.
+
+- **The per-customer Bayes rule** (contact if p > c_offer / (accept_rate x CLTV)) on calibrated probabilities is
+  the cheapest rule for every model, but **not significantly** cheaper than a global threshold.
+- **Calibration matters**: the same rule on uncalibrated probabilities costs more for every model, significantly so
+  for MLP and XGBoost.
+- **Almost everyone is worth contacting** under these assumptions, because CLTV is about 40x the offer cost. The
+  personal thresholds are 0.05-0.17. This conclusion depends on the assumed accept_rate and c_offer; the report
+  has a 4 x 3 sensitivity grid.
+- **EMPC** (Verbraken, Verbeke & Baesens 2013) barely separates the models: the best-to-worst gap is 1.3% or less.
+- **Threshold stability:** re-sweeping on 1,000 bootstrap resamples of validation moves the uncalibrated threshold
+  by a standard deviation of 0.07-0.12. The calibrated textbook threshold has no spread.
+
 #### Files in this folder
 
 | File | Contents |
@@ -138,25 +177,29 @@ the threshold swept on validation.
 | `cost_logistic_regression.md`, `cost_mlp.md`, `cost_xgboost.md` | Per-model cost analysis and cost-ratio sensitivity |
 | `cost_comparison.md` | Cross-model comparison, model selection and bootstrap significance |
 | `calibration_report.md` | Platt/isotonic calibration, reliability, textbook-vs-swept threshold at every cost ratio |
-| `plots/` | EDA charts, validation cost curves and reliability diagrams |
+| `cltv_cost_report.md` | Stage 5: CLTV join and stats, decision rules, bootstrap, sensitivity, EMPC, threshold stability |
+| `plots/` | EDA charts, validation cost curves, reliability diagrams, CLTV cost-vs-contacted, threshold stability |
 
 #### How to reproduce
 
 ```bash
-./run_pipeline.sh                          # full pipeline with placeholder costs
-./run_pipeline.sh --c-fn 800 --c-fp 50     # with real business costs
+./run_pipeline.sh                          # full pipeline, flat and CLTV cost modes, default assumptions
+./run_pipeline.sh --c-fn 800 --c-fp 50     # other flat costs
+./run_pipeline.sh --c-offer 50 --accept-rate 0.5   # other CLTV-mode assumptions
 ```
 
 The pipeline uses the project virtual environment in `venv/`, with dependencies pinned in `requirements.txt`.
 
 #### Next steps
 
-1. Replace C_FN/C_FP with real business numbers and rerun. With calibrated probabilities, the threshold can be
-   set directly to C_FP/(C_FP+C_FN) instead of being re-swept on validation.
+1. Replace the c_offer and accept_rate assumptions with measured campaign figures and rerun
+   (`./run_pipeline.sh --c-offer X --accept-rate Y`). With calibrated probabilities, the per-customer Bayes rule
+   needs no re-sweep.
 2. SHAP analysis:
    - LinearExplainer for the selected Logistic Regression.
    - TreeExplainer for XGBoost, to compare against it.
    - Summary, dependence and per-customer waterfall plots.
+   - Check explanations against `../artifacts/churn_reasons.csv` (never used as a feature).
 
 ## 2. Exploratory Data Analysis
 
@@ -1328,9 +1371,218 @@ Each cell: validation-swept threshold, then the test-cost gap of the textbook th
 - For comparison, on uncalibrated probabilities the textbook threshold is within noise in 5/18 cases, significantly worse in 12 and significantly better in 1. It is worse because it sits too low on inflated probabilities (too many offers).
 - Practical reading: after calibration the threshold can be set directly from the cost ratio. When real costs arrive (stage 5) no re-sweep on validation is needed, and the threshold is no longer chasing noise in a validation set of about 280 churners: at the configured costs the swept calibrated thresholds range from 0.12 to 0.24 around the textbook 0.167. A non-significant gap is not proof of equality, because with about 280 test churners the confidence intervals are a few thousand wide.
 
-## 7. Reproducing the Results
+## 7. Stage 5: Per-Customer (CLTV) Costs
+
+### Stage 5 – Per-Customer Costs from CLTV
+
+Generated by `src/churn/reporting/cltv_report.py` from the outputs of `cltv_data.py`, `decision_rules.py` (`--cost-mode cltv --c-offer 100 --accept-rate 0.3` and `--cost-mode flat --c-fn 500 --c-fp 100`) and `threshold_stability.py`. No model was retrained; the 34 model features are unchanged.
+
+#### Cost model
+
+> **Assumptions:** c_offer = **100** (cost of one retention offer) and accept_rate = **0.3** (probability that a contacted churner accepts and stays) are **assumptions, not measured values**. They are set with `--c-offer` and `--accept-rate`. CLTV is IBM's per-customer lifetime-value score.
+
+| Outcome for customer i (value v_i = CLTV_i) | Cost |
+|---|---|
+| Missed churner (FN) | v_i |
+| Contacted churner (TP) | c_offer + (1 - accept_rate) x v_i |
+| Contacted non-churner (FP) | c_offer |
+| Non-churner left alone (TN) | 0 |
+
+Contacting customer i lowers expected cost exactly when p_i x accept_rate x v_i > c_offer, i.e. when **p_i > c_offer / (accept_rate x v_i)**: a personal threshold that is lower for valuable customers. With the defaults the personal thresholds on test range from 0.052 to 0.166 (median 0.074). The rule needs *calibrated* probabilities, so it uses `artifacts/<model>_probs_calibrated.csv` (see `calibration_report.md`).
+
+Flat costs (C_FN, C_FP) are kept as the baseline: all flat results elsewhere in `results/` are unchanged.
+
+#### Data: CLTV join
+
+- `telco_ibm_33col.xlsx` joined to the cleaned data by customer ID: **7,043 of 7,043** matched (0 only in the project data, 0 only in the new file), **0 churn-label mismatches**.
+- Only `CLTV` is used, as a cost input. Churn Score, Churn Reason, Churn Label/Value and the geography columns are not used as model inputs (Churn Score and Churn Reason leak the label). Churn Reason is saved to `artifacts/churn_reasons.csv` for checking SHAP explanations later.
+
+| CLTV | n | Min | 25% | Median | Mean | 75% | Max |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| All customers | 7,043 | 2,003 | 3,469 | 4,527 | 4,400 | 5,380 | 6,500 |
+| Churners | 1,869 | 2,003 | 3,101 | 4,238 | 4,149 | 5,166 | 6,484 |
+| Non-churners | 5,174 | 2,003 | 3,644 | 4,620 | 4,491 | 5,435 | 6,500 |
+| Test churners | 280 | 2,010 | 2,930 | 4,045 | 4,043 | 5,104 | 6,295 |
+| Test non-churners | 777 | 2,004 | 3,748 | 4,594 | 4,490 | 5,447 | 6,468 |
+
+Churners have slightly *lower* CLTV than non-churners (median 4,238 vs 4,620). CLTV is high relative to the offer cost (minimum 2,003 vs c_offer 100), which is why the personal thresholds are low.
+
+#### Decision rules on test (CLTV costs)
+
+Rule (a) is the only rule with a tuned parameter (its threshold, swept on validation with per-customer costs, same grid and tie rule as before). Rule (b) has nothing to tune. Every rule is scored once on test. Net saving = cost of contacting nobody - cost of the rule. CLTV saved = accept_rate x CLTV of the contacted churners (expected value kept).
+
+##### Logistic Regression
+
+| Rule | Total cost | Net saving vs nobody | Recall | Contacted | CLTV saved |
+|---|---:|---:|---:|---:|---:|
+| (a) Global threshold, swept on val (t = 0.09) | 874,695 | 257,441 | 1.000 | 822 | 339,641 |
+| (b) Per-customer Bayes, calibrated | 873,231 | 258,905 | 0.964 | 709 | 329,805 |
+| (b) Per-customer Bayes, uncalibrated | 878,937 | 253,199 | 0.993 | 849 | 338,099 |
+| (c) Top 10% by risk | 1,045,587 | 86,549 | 0.300 | 106 | 97,149 |
+| (c) Top 20% by risk | 988,721 | 143,415 | 0.518 | 211 | 164,515 |
+| (c) Top 30% by risk | 945,792 | 186,344 | 0.668 | 317 | 218,044 |
+| (c) Contact everyone | 898,195 | 233,941 | 1.000 | 1,057 | 339,641 |
+| (c) Contact nobody | 1,132,136 | 0 | 0.000 | 0 | 0 |
+
+##### MLP
+
+| Rule | Total cost | Net saving vs nobody | Recall | Contacted | CLTV saved |
+|---|---:|---:|---:|---:|---:|
+| (a) Global threshold, swept on val (t = 0.09) | 873,995 | 258,141 | 1.000 | 815 | 339,641 |
+| (b) Per-customer Bayes, calibrated | 871,831 | 260,305 | 0.964 | 695 | 329,805 |
+| (b) Per-customer Bayes, uncalibrated | 878,813 | 253,323 | 0.986 | 834 | 336,723 |
+| (c) Top 10% by risk | 1,053,049 | 79,087 | 0.282 | 106 | 89,687 |
+| (c) Top 20% by risk | 989,152 | 142,984 | 0.507 | 211 | 164,084 |
+| (c) Top 30% by risk | 946,763 | 185,373 | 0.671 | 317 | 217,073 |
+| (c) Contact everyone | 898,195 | 233,941 | 1.000 | 1,057 | 339,641 |
+| (c) Contact nobody | 1,132,136 | 0 | 0.000 | 0 | 0 |
+
+##### XGBoost
+
+| Rule | Total cost | Net saving vs nobody | Recall | Contacted | CLTV saved |
+|---|---:|---:|---:|---:|---:|
+| (a) Global threshold, swept on val (t = 0.13) | 874,075 | 258,061 | 0.979 | 752 | 333,261 |
+| (b) Per-customer Bayes, calibrated | 871,367 | 260,769 | 0.975 | 727 | 333,469 |
+| (b) Per-customer Bayes, uncalibrated | 881,230 | 250,906 | 0.986 | 858 | 336,706 |
+| (c) Top 10% by risk | 1,051,756 | 80,380 | 0.286 | 106 | 90,980 |
+| (c) Top 20% by risk | 992,042 | 140,094 | 0.504 | 211 | 161,194 |
+| (c) Top 30% by risk | 942,542 | 189,594 | 0.679 | 317 | 221,294 |
+| (c) Contact everyone | 898,195 | 233,941 | 1.000 | 1,057 | 339,641 |
+| (c) Contact nobody | 1,132,136 | 0 | 0.000 | 0 | 0 |
+
+![Cost vs customers contacted](plots/cltv_cost_vs_contacted.png)
+
+#### Is the per-customer rule better? (paired bootstrap on test)
+
+5,000 resamples of the test customers (seed 42). Difference = cost of the first rule minus cost of the second (positive = the second rule is cheaper). Significant = the 95% CI excludes 0.
+
+| Model | Comparison | Difference | 95% CI | Significant | Share of resamples where first is costlier |
+|---|---|---:|---|---|---:|
+| Logistic Regression | (a) global - (b) Bayes calibrated | +1,464 | [-5,164, +7,143] | no | 69.7% |
+| Logistic Regression | (b) uncalibrated - (b) calibrated | +5,706 | [-764, +11,277] | no | 95.8% |
+| MLP | (a) global - (b) Bayes calibrated | +2,164 | [-4,606, +7,969] | no | 76.4% |
+| MLP | (b) uncalibrated - (b) calibrated | +6,982 | [+684, +12,187] | **yes** | 98.2% |
+| XGBoost | (a) global - (b) Bayes calibrated | +2,708 | [-929, +7,252] | no | 92.1% |
+| XGBoost | (b) uncalibrated - (b) calibrated | +9,863 | [+5,165, +13,566] | **yes** | 100.0% |
+
+#### Model choice under CLTV costs (validation)
+
+| Model | Val cost, rule (a) | Val cost, rule (b) calibrated | Test cost, rule (a) | Test cost, rule (b) calibrated |
+|---|---:|---:|---:|---:|
+| Logistic Regression | 916,422 | 917,331 | 874,695 | 873,231 |
+| MLP | 918,565 | 920,482 | 873,995 | 871,831 |
+| XGBoost | 913,654 | 915,321 | 874,075 | 871,367 |
+
+Lowest validation cost: **XGBoost** under rule (a), **XGBoost** under rule (b). The spread between models is far smaller than the bootstrap noise above.
+
+#### Same rules under flat costs (baseline)
+
+Flat costs C_FN = 500, C_FP = 100. Rule (b) becomes the textbook threshold C_FP / (C_FP + C_FN) on calibrated probabilities. Rule (a) reproduces `cost_comparison.md` exactly (checked by `decision_rules.py`).
+
+| Model | (a) cost (t) | (b) calibrated | (b) uncalibrated | (a) - (b cal) | 95% CI | Significant |
+|---|---:|---:|---:|---:|---|---|
+| Logistic Regression | 44,600 (0.45) | 43,500 | 48,800 | +1,100 | [-2,700, +5,100] | no |
+| MLP | 42,000 (0.48) | 43,400 | 48,500 | -1,400 | [-5,000, +2,600] | no |
+| XGBoost | 45,000 (0.44) | 43,800 | 48,600 | +1,200 | [-1,800, +4,600] | no |
+
+#### Sensitivity to the assumptions
+
+For each (accept_rate, c_offer) the rule-(a) threshold is re-swept on validation; both rules are scored on test. Gap = cost (a) - cost (b calibrated); `*` = 95% bootstrap CI excludes 0.
+
+##### Logistic Regression
+
+| accept_rate | c_offer = 50 | c_offer = 100 | c_offer = 200 |
+|---:|---|---|---|
+| 0.1 | (a) 1,057,835 / (b) 1,056,095: +1,739 | (a) 1,084,887 / (b) 1,083,571: +1,316 | (a) 1,120,419 / (b) 1,116,303: +4,116 |
+| 0.2 | (a) 946,809 / (b) 946,242: +567 | (a) 983,533 / (b) 980,055: +3,479 | (a) 1,037,637 / (b) 1,035,006: +2,632 |
+| 0.3 | (a) 834,645 / (b) 835,804: -1,159 | (a) 874,695 / (b) 873,231: +1,464 | (a) 941,788 / (b) 931,324: +10,464 |
+| 0.5 | (a) 608,218 / (b) 611,948: -3,730 `*` | (a) 650,368 / (b) 649,831: +537 | (a) 723,632 / (b) 717,922: +5,710 |
+
+##### MLP
+
+| accept_rate | c_offer = 50 | c_offer = 100 | c_offer = 200 |
+|---:|---|---|---|
+| 0.1 | (a) 1,056,420 / (b) 1,056,610: -190 | (a) 1,081,876 / (b) 1,081,826: +50 | (a) 1,120,452 / (b) 1,116,593: +3,859 |
+| 0.2 | (a) 946,459 / (b) 948,032: -1,573 | (a) 980,704 / (b) 981,085: -381 | (a) 1,031,616 / (b) 1,031,517: +99 |
+| 0.3 | (a) 839,595 / (b) 836,247: +3,348 | (a) 873,995 / (b) 871,831: +2,164 | (a) 935,356 / (b) 935,589: -233 |
+| 0.5 | (a) 613,168 / (b) 611,399: +1,769 | (a) 660,268 / (b) 651,660: +8,608 `*` | (a) 729,068 / (b) 720,150: +8,918 |
+
+##### XGBoost
+
+| accept_rate | c_offer = 50 | c_offer = 100 | c_offer = 200 |
+|---:|---|---|---|
+| 0.1 | (a) 1,058,187 / (b) 1,057,904: +283 | (a) 1,083,946 / (b) 1,082,868: +1,078 | (a) 1,121,002 / (b) 1,117,378: +3,624 |
+| 0.2 | (a) 947,562 / (b) 947,373: +189 | (a) 984,237 / (b) 983,672: +565 | (a) 1,035,755 / (b) 1,033,599: +2,156 |
+| 0.3 | (a) 834,495 / (b) 836,436: -1,941 | (a) 874,075 / (b) 871,367: +2,708 | (a) 941,793 / (b) 936,660: +5,134 |
+| 0.5 | (a) 616,218 / (b) 611,528: +4,690 `*` | (a) 650,068 / (b) 653,254: -3,186 | (a) 725,590 / (b) 723,058: +2,532 |
+
+Across 36 (model, accept_rate, c_offer) cases the Bayes rule is cheaper in 28; the gap is significant in 3: Logistic Regression at accept_rate 0.5, c_offer 50 (-3,730, global better); MLP at accept_rate 0.5, c_offer 100 (+8,608, Bayes better); XGBoost at accept_rate 0.5, c_offer 50 (+4,690, Bayes better).
+
+#### EMPC (expected maximum profit for churn)
+
+EMPC is from T. Verbraken, W. Verbeke and B. Baesens (2013), *A Novel Profit Maximizing Metric for Measuring Classification Performance of Customer Churn Prediction Models*, IEEE Transactions on Knowledge and Data Engineering 25(5), 961-973, doi:10.1109/TKDE.2012.50. (The task brief named the authors as Verbraken, Verdonck & Baesens; the TKDE paper by Verbraken, Verbeke & Baesens is the one that defines EMPC.) It is the expected profit per customer of a retention campaign that targets the best fraction of customers for each value of the acceptance probability gamma, averaged over gamma ~ Beta(alpha, beta). Profit at threshold t: CLV (gamma (1 - delta) - phi) pi0 F0(t) - CLV (delta + phi) pi1 F1(t), with delta = d/CLV, phi = f/CLV, pi0 = churn rate, and F0, F1 the fractions of churners and non-churners targeted. Implemented exactly in `src/churn/cost/empc.py` (upper envelope of the per-ROC-point profit lines, integrated with the Beta CDF). It depends only on the ranking, so uncalibrated scores are used. eta = expected fraction targeted.
+
+- **Paper defaults:** CLV = 200, d = 10, f = 1, gamma ~ Beta(6, 14).
+- **Project parameters:** CLV = mean CLTV of the split (test 4,371), d = 0, f = c_offer = 100, gamma ~ Beta(6, 14) (mean = accept_rate). This is the CLTV cost model above with one constant CLV for everyone.
+
+| Model | EMPC val (paper) | EMPC test (paper) | eta test (paper) | EMPC val (project) | EMPC test (project) | eta test (project) |
+|---|---:|---:|---:|---:|---:|---:|
+| Logistic Regression | 10.104 | 10.558 | 0.530 | 270.10 | 274.61 | 0.647 |
+| MLP | 10.073 | 10.561 | 0.483 | 267.10 | 273.36 | 0.681 |
+| XGBoost | 10.038 | 10.512 | 0.508 | 270.68 | 272.30 | 0.665 |
+
+Ranking by validation EMPC: paper defaults Logistic Regression > MLP > XGBoost; project parameters XGBoost > Logistic Regression > MLP. The flat-cost selection is Logistic Regression. The gap between the best and worst model is 0.066 per customer (0.7%) with the paper defaults and 3.58 (1.3%) with the project parameters, and the ranking flips between the two parameter sets.
+
+#### Threshold stability (flat costs)
+
+1,000 bootstrap resamples of the **validation** set (seed 42); the threshold is re-swept on each and scored on the fixed test set. The calibrated textbook threshold C_FP/(C_FP+C_FN) uses no validation data, so it has no spread. Threshold spreads of uncalibrated and calibrated probabilities are on different probability scales; the **test-cost spread** is the comparable number.
+
+| C_FN / C_FP | Model | Method | Threshold (full val) | Threshold std | Threshold 5-95% | Test cost (full val) | Test cost mean | Test cost std | Test cost 5-95% |
+|---:|---|---|---:|---:|---|---:|---:|---:|---|
+| 5 | Logistic Regression | Uncalibrated, swept | 0.450 | 0.074 | 0.24-0.46 | 44,600 | 44,222 | 895 | 42,800-44,700 |
+| 5 | Logistic Regression | Calibrated, swept | 0.230 | 0.045 | 0.10-0.23 | 44,600 | 44,269 | 1,174 | 42,300-46,300 |
+| 5 | Logistic Regression | Calibrated, textbook | 0.167 | 0.000 | 0.17-0.17 | 43,500 | 43,500 | 0 | 43,500-43,500 |
+| 5 | MLP | Uncalibrated, swept | 0.480 | 0.088 | 0.27-0.48 | 42,000 | 42,556 | 1,185 | 41,800-44,800 |
+| 5 | MLP | Calibrated, swept | 0.240 | 0.052 | 0.12-0.24 | 42,300 | 42,838 | 1,132 | 42,200-44,300 |
+| 5 | MLP | Calibrated, textbook | 0.167 | 0.000 | 0.17-0.17 | 43,400 | 43,400 | 0 | 43,400-43,400 |
+| 5 | XGBoost | Uncalibrated, swept | 0.440 | 0.117 | 0.19-0.52 | 45,000 | 45,385 | 1,673 | 42,900-47,300 |
+| 5 | XGBoost | Calibrated, swept | 0.170 | 0.053 | 0.09-0.28 | 43,800 | 45,398 | 1,569 | 43,800-47,500 |
+| 5 | XGBoost | Calibrated, textbook | 0.167 | 0.000 | 0.17-0.17 | 43,800 | 43,800 | 0 | 43,800-43,800 |
+| 2 | Logistic Regression | Uncalibrated, swept | 0.570 | 0.074 | 0.45-0.67 | 31,400 | 31,581 | 528 | 31,200-32,600 |
+| 2 | Logistic Regression | Calibrated, swept | 0.320 | 0.066 | 0.23-0.43 | 31,500 | 31,633 | 563 | 30,900-32,600 |
+| 2 | Logistic Regression | Calibrated, textbook | 0.333 | 0.000 | 0.33-0.33 | 31,400 | 31,400 | 0 | 31,400-31,400 |
+| 2 | MLP | Uncalibrated, swept | 0.480 | 0.053 | 0.48-0.64 | 30,000 | 30,302 | 625 | 30,000-31,800 |
+| 2 | MLP | Calibrated, swept | 0.240 | 0.052 | 0.24-0.38 | 30,600 | 30,808 | 457 | 30,400-31,600 |
+| 2 | MLP | Calibrated, textbook | 0.333 | 0.000 | 0.33-0.33 | 31,200 | 31,200 | 0 | 31,200-31,200 |
+| 2 | XGBoost | Uncalibrated, swept | 0.520 | 0.052 | 0.52-0.66 | 30,500 | 30,774 | 719 | 30,500-32,815 |
+| 2 | XGBoost | Calibrated, swept | 0.410 | 0.086 | 0.21-0.44 | 31,200 | 31,794 | 955 | 30,200-33,500 |
+| 2 | XGBoost | Calibrated, textbook | 0.333 | 0.000 | 0.33-0.33 | 30,200 | 30,200 | 0 | 30,200-30,200 |
+| 10 | Logistic Regression | Uncalibrated, swept | 0.130 | 0.058 | 0.09-0.26 | 51,500 | 52,303 | 1,809 | 50,500-56,300 |
+| 10 | Logistic Regression | Calibrated, swept | 0.060 | 0.025 | 0.03-0.12 | 50,900 | 51,601 | 1,929 | 50,900-57,300 |
+| 10 | Logistic Regression | Calibrated, textbook | 0.091 | 0.000 | 0.09-0.09 | 51,100 | 51,100 | 0 | 51,100-51,100 |
+| 10 | MLP | Uncalibrated, swept | 0.190 | 0.074 | 0.07-0.28 | 50,900 | 53,148 | 2,342 | 50,900-56,800 |
+| 10 | MLP | Calibrated, swept | 0.080 | 0.035 | 0.03-0.12 | 51,700 | 53,573 | 1,869 | 51,700-55,400 |
+| 10 | MLP | Calibrated, textbook | 0.091 | 0.000 | 0.09-0.09 | 51,800 | 51,800 | 0 | 51,800-51,800 |
+| 10 | XGBoost | Uncalibrated, swept | 0.150 | 0.032 | 0.13-0.20 | 53,300 | 53,145 | 939 | 51,800-53,800 |
+| 10 | XGBoost | Calibrated, swept | 0.060 | 0.023 | 0.05-0.11 | 53,800 | 53,129 | 973 | 52,000-53,800 |
+| 10 | XGBoost | Calibrated, textbook | 0.091 | 0.000 | 0.09-0.09 | 52,000 | 52,000 | 0 | 52,000-52,000 |
+
+![Threshold stability](plots/threshold_stability.png)
+
+#### Conclusions
+
+- **The per-customer Bayes rule (calibrated) is the cheapest rule for every model on test.** It beats the global threshold by Logistic Regression +1,464, MLP +2,164, XGBoost +2,708, but **none of these differences is significant** (all 95% CIs include 0). The Bayes rule is cheaper in 70%, 76%, 92% of resamples. Its practical advantage is that it needs no validation sweep and adapts to new costs or CLTVs immediately.
+- **Calibration is what makes the Bayes rule work**: on uncalibrated probabilities it contacts more customers and costs Logistic Regression +5,706 (not significant), MLP +6,982 (significant), XGBoost +9,863 (significant) more than on calibrated ones.
+- **Under these assumptions almost everyone is worth contacting.** CLTV (median 4,527) dwarfs the 100 offer, so the personal thresholds are 0.05-0.17 and the best rules contact 695-822 of 1,057 test customers. Contacting everyone is only 24,964 worse than the LR Bayes rule, while fixed top-k% campaigns (10-30%) leave most of the saving on the table. The conclusion depends heavily on accept_rate and c_offer, which are assumptions: see the sensitivity tables.
+- **EMPC does not separate the models** (best-worst gap 0.7% with the paper defaults, 1.3% with the project parameters); the top model by validation EMPC is Logistic Regression (paper parameters) and XGBoost (project parameters), vs Logistic Regression under flat costs, but with differences this small the choice of model does not change materially.
+- **Threshold stability**: re-sweeping on resampled validation sets moves the threshold a lot (e.g. Logistic Regression uncalibrated std 0.074, MLP uncalibrated std 0.088, XGBoost uncalibrated std 0.117 at ratio 5) and with it the test cost. The calibrated textbook threshold has no such spread and its test cost is at or below the mean swept test cost in 14/18 (model, ratio, method) comparisons.
+- Flat costs remain the documented baseline; their results are unchanged.
+
+## 8. Reproducing the Results
 
 ```bash
-./run_pipeline.sh                        # full pipeline (EDA → features → models → cost → calibration → this file)
-./run_pipeline.sh --c-fn 800 --c-fp 50   # with real business costs
+./run_pipeline.sh                        # full pipeline (EDA → features → CLTV join → models → flat cost → calibration
+                                         #   → decision rules (flat + cltv) → threshold stability → reports)
+./run_pipeline.sh --c-fn 800 --c-fp 50   # other flat costs
+./run_pipeline.sh --c-offer 50 --accept-rate 0.5   # other CLTV-mode assumptions
 ```

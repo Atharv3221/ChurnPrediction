@@ -4,7 +4,7 @@ Telco customer churn prediction with **cost-sensitive decision thresholds** and 
 Every human-readable output of the project lives in this folder. Model binaries and prediction files stay in
 `../artifacts/` because the scripts read them as inputs.
 
-_Last updated: 2026-12-03_
+_Last updated: 2026-12-03 (stage 5)_
 
 ## Progress
 
@@ -15,7 +15,7 @@ _Last updated: 2026-12-03_
 | 3. Imbalance-aware models (LogReg, MLP, XGBoost) | Done | [logistic_regression.md](logistic_regression.md), [mlp.md](mlp.md), [xgboost.md](xgboost.md) |
 | 4. Cost-sensitive threshold selection | Done (placeholder costs) | [cost_comparison.md](cost_comparison.md), `cost_<model>.md` |
 | 4b. Probability calibration experiment | Done (placeholder costs) | [calibration_report.md](calibration_report.md), `plots/calibration_<model>.png` |
-| 5. Real business costs (C_FN, C_FP) | **To do** | rerun stage 4 with real values |
+| 5. Per-customer costs from CLTV | Done (c_offer, accept_rate are assumptions) | [cltv_cost_report.md](cltv_cost_report.md), `plots/cltv_cost_vs_contacted.png`, `plots/threshold_stability.png` |
 | 6. SHAP analysis | **To do** | – |
 
 ## 1. Data and missing values
@@ -112,6 +112,44 @@ the threshold swept on validation.
   with the lower validation Brier score. The model selection above is unchanged; it still uses the uncalibrated
   probabilities.
 
+## 5. Per-customer costs from CLTV (stage 5)
+
+The flat C_FN/C_FP costs above are kept as the **baseline**. Stage 5 adds a per-customer cost model built on IBM's
+CLTV score, joined by customer ID from the 33-column release. All 7,043 customers matched and there were
+0 label mismatches. Only CLTV is used, and only as a cost input; the 34 model features are
+unchanged and no model was retrained.
+
+| Outcome for customer i | Cost |
+|---|---|
+| Missed churner | CLTV_i |
+| Contacted churner | c_offer + (1 - accept_rate) x CLTV_i |
+| Contacted non-churner | c_offer |
+
+**c_offer = 100 and accept_rate = 0.3 are assumptions** (flags `--c-offer`, `--accept-rate`). CLTV ranges from
+2,003 to 6,500 (median 4,527); churners'
+median is 4,238 and non-churners' is 4,620.
+
+Test cost under each rule. The last column is (a) - (b, calibrated) from a 5,000-resample paired bootstrap.
+
+| Model | (a) global threshold swept on val | (b) per-customer Bayes, calibrated | (b) Bayes, uncalibrated | (a) - (b cal) [95% CI] |
+|---|---:|---:|---:|---:|
+| Logistic Regression | 874,695 (t = 0.09) | 873,231 | 878,937 | +1,464 [-5,164, +7,143] |
+| MLP | 873,995 (t = 0.09) | 871,831 | 878,813 | +2,164 [-4,606, +7,969] |
+| XGBoost | 874,075 (t = 0.13) | 871,367 | 881,230 | +2,708 [-929, +7,252] |
+
+For reference: contacting nobody costs 1,132,136 and contacting everyone 898,195.
+
+- **The per-customer Bayes rule** (contact if p > c_offer / (accept_rate x CLTV)) on calibrated probabilities is
+  the cheapest rule for every model, but **not significantly** cheaper than a global threshold.
+- **Calibration matters**: the same rule on uncalibrated probabilities costs more for every model, significantly so
+  for MLP and XGBoost.
+- **Almost everyone is worth contacting** under these assumptions, because CLTV is about 40x the offer cost. The
+  personal thresholds are 0.05-0.17. This conclusion depends on the assumed accept_rate and c_offer; the report
+  has a 4 x 3 sensitivity grid.
+- **EMPC** (Verbraken, Verbeke & Baesens 2013) barely separates the models: the best-to-worst gap is 1.3% or less.
+- **Threshold stability:** re-sweeping on 1,000 bootstrap resamples of validation moves the uncalibrated threshold
+  by a standard deviation of 0.07-0.12. The calibrated textbook threshold has no spread.
+
 ## Files in this folder
 
 | File | Contents |
@@ -122,22 +160,26 @@ the threshold swept on validation.
 | `cost_logistic_regression.md`, `cost_mlp.md`, `cost_xgboost.md` | Per-model cost analysis and cost-ratio sensitivity |
 | `cost_comparison.md` | Cross-model comparison, model selection and bootstrap significance |
 | `calibration_report.md` | Platt/isotonic calibration, reliability, textbook-vs-swept threshold at every cost ratio |
-| `plots/` | EDA charts, validation cost curves and reliability diagrams |
+| `cltv_cost_report.md` | Stage 5: CLTV join and stats, decision rules, bootstrap, sensitivity, EMPC, threshold stability |
+| `plots/` | EDA charts, validation cost curves, reliability diagrams, CLTV cost-vs-contacted, threshold stability |
 
 ## How to reproduce
 
 ```bash
-./run_pipeline.sh                          # full pipeline with placeholder costs
-./run_pipeline.sh --c-fn 800 --c-fp 50     # with real business costs
+./run_pipeline.sh                          # full pipeline, flat and CLTV cost modes, default assumptions
+./run_pipeline.sh --c-fn 800 --c-fp 50     # other flat costs
+./run_pipeline.sh --c-offer 50 --accept-rate 0.5   # other CLTV-mode assumptions
 ```
 
 The pipeline uses the project virtual environment in `venv/`, with dependencies pinned in `requirements.txt`.
 
 ## Next steps
 
-1. Replace C_FN/C_FP with real business numbers and rerun. With calibrated probabilities, the threshold can be
-   set directly to C_FP/(C_FP+C_FN) instead of being re-swept on validation.
+1. Replace the c_offer and accept_rate assumptions with measured campaign figures and rerun
+   (`./run_pipeline.sh --c-offer X --accept-rate Y`). With calibrated probabilities, the per-customer Bayes rule
+   needs no re-sweep.
 2. SHAP analysis:
    - LinearExplainer for the selected Logistic Regression.
    - TreeExplainer for XGBoost, to compare against it.
    - Summary, dependence and per-customer waterfall plots.
+   - Check explanations against `../artifacts/churn_reasons.csv` (never used as a feature).

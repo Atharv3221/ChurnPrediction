@@ -11,3 +11,8 @@ PROCESSED_DIR = DATA_DIR / "processed"
 ARTIFACTS_DIR = PROJECT_ROOT / "artifacts"
 RESULTS_DIR = PROJECT_ROOT / "results"
 PLOTS_DIR = RESULTS_DIR / "plots"
+
+# Stage 5: IBM 33-column release (only CLTV and Churn Reason are used, never as model features)
+IBM_33COL_DATA = DATA_DIR / "raw" / "telco_ibm_33col.xlsx"
+CHURN_REASONS = ARTIFACTS_DIR / "churn_reasons.csv"
+CLTV_JOIN = ARTIFACTS_DIR / "cltv_join.json"

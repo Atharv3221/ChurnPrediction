@@ -86,7 +86,15 @@ def global_plots(model, title):
     _save(SHAP_PLOTS_DIR / f"dependence_{model}.png")
 
 
-def waterfall(model, row, title, path):
+def waterfall_figure(model, row, title):
+    """Waterfall plot of one test row as a matplotlib figure (not saved; the app shows it in memory)."""
     shap.plots.waterfall(explanation(model, [row])[0], max_display=10, show=False)
+    fig = plt.gcf()
     plt.title(title, loc="left", fontsize=10)
+    plt.tight_layout()
+    return fig
+
+
+def waterfall(model, row, title, path):
+    waterfall_figure(model, row, title)
     _save(path)

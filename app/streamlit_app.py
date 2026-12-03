@@ -12,6 +12,10 @@ import sys
 from pathlib import Path
 
 import joblib
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -20,7 +24,9 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from churn.cost import core  # noqa: E402  (all cost maths: same grid, tie rule and cost model as the pipeline)
 from churn.cost.core import MODELS, CostModel  # noqa: E402
-from churn.paths import ARTIFACTS_DIR, PLOTS_DIR, RAW_DATA, RESULTS_DIR  # noqa: E402
+from churn.explain.common import SHAP_MODELS, waterfall_figure  # noqa: E402
+from churn.paths import (ARTIFACTS_DIR, CHURN_REASONS, PLOTS_DIR, RAW_DATA, RESULTS_DIR,  # noqa: E402
+                         SHAP_ANALYSIS, SHAP_PLOTS_DIR)
 
 DEFAULT_C_FN, DEFAULT_C_FP = 500, 100
 DEFAULT_C_OFFER, DEFAULT_ACCEPT = 100, 0.3  # assumptions, as in the pipeline defaults
@@ -389,8 +395,29 @@ def page_customer():
                 "p x accept_rate x CLTV - c_offer", delta_color="off", delta_arrow="off")
     m[4].metric("Decision", row["Decision"])
     st.caption("The decision uses the calibrated probability (artifacts/<model>_probs_calibrated.csv). Contact when the "
-               "probability is above the personal threshold, equivalently when the expected value is positive. The "
-               "true outcome is not shown: these are test customers and the view is for illustration only.")
+               "probability is above the personal threshold, equivalently when the expected value is positive.")
+
+    reason = churn_reasons().get(cust)
+    left, right = st.columns([1, 2], gap="large")
+    with left:
+        st.subheader("Stated churn reason")
+        if isinstance(reason, str):
+            st.markdown(f"**{reason}**")
+            st.caption("Self-reported by customers who churned, so it reveals the true outcome. Shown only to check "
+                       "explanations; it is never a model input.")
+        else:
+            st.markdown("None: this customer did not churn.")
+    with right:
+        st.subheader("What drove this prediction (SHAP)")
+        if model in SHAP_MODELS:
+            test_row = int(np.flatnonzero(ids == cust)[0])
+            fig = waterfall_figure(model, test_row, f"{MODELS[model]}: test row {test_row} ({cust})")
+            st.pyplot(fig, width="stretch")
+            plt.close(fig)
+            st.caption("Contributions to the model's log-odds (raw, uncalibrated output); feature values are shown "
+                       "unscaled. Red pushes towards churn, blue away from it.")
+        else:
+            st.info(f"SHAP values are computed for {' and '.join(SHAP_MODELS.values())} only.")
 
     st.subheader("All test customers")
     n_contact = int((table.Decision == "Contact").sum())
@@ -486,7 +513,8 @@ def page_eda():
 
 REPORTS = ["logistic_regression.md", "mlp.md", "xgboost.md", "cost_logistic_regression.md", "cost_mlp.md",
            "cost_xgboost.md", "cost_comparison.md", "calibration_report.md",
-           "cltv_cost_report.md", "budget_targeting_report.md"]
+           "cltv_cost_report.md", "budget_targeting_report.md",
+           "shap_report.md"]
 
 
 def render_markdown(md):
@@ -650,6 +678,66 @@ def page_budget():
                        "Expected profit of contacting": "{:+,.0f}"}, height=420)
 
 
+@st.cache_data
+def churn_reasons():
+    if not CHURN_REASONS.exists():
+        return {}
+    df = pd.read_csv(CHURN_REASONS)
+    return dict(zip(df.customerID, df.churn_reason))
+
+
+def page_shap():
+    page_header("SHAP explanations",
+                "Which features drive each model's churn predictions on the test set, how the two models compare, and "
+                "whether the explanations match customers' stated churn reasons.")
+    if not SHAP_ANALYSIS.exists():
+        st.info("artifacts/shap_analysis.json not found. Run the pipeline (SHAP stage) first.")
+        return
+    a = load_json(SHAP_ANALYSIS.name)
+    st.caption("SHAP values explain the raw (uncalibrated) log-odds. Calibration is monotone, so it does not change "
+               "feature rankings. Source: artifacts/shap_<model>_values.csv and artifacts/shap_analysis.json.")
+
+    model = st.radio("Model", list(SHAP_MODELS), format_func=SHAP_MODELS.get, horizontal=True, key="shap_model")
+    left, right = st.columns(2, gap="large")
+    for col, kind, cap in ((left, "beeswarm", "Each dot is a test customer; colour = feature value."),
+                           (right, "bar", "Mean |SHAP| over the test set.")):
+        with col:
+            st.image(str(SHAP_PLOTS_DIR / f"{kind}_{model}.png"), width="stretch")
+            st.caption(cap)
+    st.image(str(SHAP_PLOTS_DIR / f"dependence_{model}.png"), width="stretch")
+    st.caption("Dependence plots: SHAP value against the raw feature value.")
+
+    st.subheader("Feature rankings compared")
+    rank = pd.DataFrame(a["ranks"]["rows"]).rename(columns={
+        "feature": "Feature", "lr_shap_rank": "LR SHAP rank", "xgb_shap_rank": "XGBoost SHAP rank",
+        "lr_coef_rank": "LR coefficient rank", "lr_mean_abs_shap": "LR mean |SHAP|",
+        "xgb_mean_abs_shap": "XGBoost mean |SHAP|", "lr_coef": "LR coefficient"})
+    show_table(rank, {"LR SHAP rank": "{:d}", "XGBoost SHAP rank": "{:d}", "LR coefficient rank": "{:d}",
+                      "LR mean |SHAP|": "{:.3f}", "XGBoost mean |SHAP|": "{:.3f}", "LR coefficient": "{:+.3f}"})
+    sp = a["ranks"]["spearman"]
+    st.markdown("Spearman rank correlation over all features: "
+                f"LR SHAP vs XGBoost SHAP **{sp['lr_shap_vs_xgb_shap']['all_features']:.2f}**, "
+                f"LR SHAP vs LR coefficient **{sp['lr_shap_vs_lr_coef']['all_features']:.2f}**, "
+                f"XGBoost SHAP vs LR coefficient **{sp['xgb_shap_vs_lr_coef']['all_features']:.2f}**.")
+
+    st.subheader("Agreement with stated churn reasons")
+    st.warning("Weak check: the reason and feature categories are hand-made and reasons are self-reported. No feature "
+               "measures competitor offers, so competitor reasons cannot agree.", icon=":material/info:")
+    rows = []
+    for m, name in SHAP_MODELS.items():
+        p = a["reasons"]["models"][m]["permutation"]
+        rows.append({"Model": name, "Category": "overall", "Churners": p["n"], "Agreement": p["observed"],
+                     "Permutation mean": p["perm_mean"], "p-value": p["p_value"]})
+        for c, x in p["per_category"].items():
+            rows.append({"Model": name, "Category": c, "Churners": x["n"], "Agreement": x["observed"],
+                         "Permutation mean": x["perm_mean"], "p-value": x["p_value"]})
+    show_table(pd.DataFrame(rows), {"Churners": "{:,}", "Agreement": "{:.1%}", "Permutation mean": "{:.1%}",
+                                    "p-value": "{:.3f}"}, highlight_col="Category", highlight_value="overall")
+    st.caption("A churner agrees when one of their top-3 positive SHAP features is in the category of their stated "
+               "reason. The baseline shuffles reasons among churners 1,000 times; agreement only means something if it "
+               "beats that baseline. Full mappings are in results/shap_report.md.")
+
+
 PAGES = {
     "Overview": page_overview,
     "Model comparison": page_models,
@@ -658,6 +746,7 @@ PAGES = {
     "Calibration": page_calibration,
     "Customer view": page_customer,
     "Budget targeting": page_budget,
+    "SHAP explanations": page_shap,
     "EDA": page_eda,
     "Reports": page_reports,
     "LR coefficients": page_coefficients,

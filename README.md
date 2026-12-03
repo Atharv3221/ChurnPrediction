@@ -133,6 +133,24 @@ colour-blind separation in light and dark mode) plus its own marker and line sty
 `.streamlit/config.toml` (light and dark) and `app/style.css`; the shared Plotly template in
 `app/components/theme.py`. The app opens in the light theme even when the system prefers dark; dark mode stays available from the app menu (top right) and is remembered.
 
+## Run with Docker
+
+The image installs the dependencies, runs the full pipeline and the tests at build time (so it needs no local
+`artifacts/`), then serves the dashboard:
+
+```bash
+docker build -t churn-dashboard .
+docker run --rm -p 8501:8501 churn-dashboard      # then open http://localhost:8501
+```
+
+Other pipeline costs are passed at build time with the same flags as `run_pipeline.sh`:
+
+```bash
+docker build -t churn-dashboard --build-arg PIPELINE_ARGS="--c-fn 800 --c-fp 50 --offer-frac 0.1" .
+```
+
+The container runs as a non-root user and has a health check on Streamlit's `/_stcore/health` endpoint.
+
 ## Status
 
 Stages 1–4 (EDA, features, models, cost-sensitive thresholds) are done, plus a probability calibration

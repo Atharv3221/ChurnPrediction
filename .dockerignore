@@ -1,0 +1,15 @@
+# Rebuilt inside the image or not needed there. data/raw/ is kept: the pipeline needs data.csv and the xlsx.
+venv/
+.venv/
+.git/
+artifacts/
+__pycache__/
+**/__pycache__/
+*.pyc
+**/*.pyc
+.pytest_cache/
+.claude/
+docs/screenshots/
+*.egg-info
+.DS_Store
+Thumbs.db

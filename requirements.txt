@@ -7,6 +7,7 @@ pandas==3.0.6
 plotly==7.1.0
 pytest==9.2.0
 scikit-learn==1.9.1
+scipy==1.18.1
 seaborn==0.13.2
 streamlit==1.65.0
 xgboost==3.4.1

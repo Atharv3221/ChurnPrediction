@@ -98,6 +98,129 @@ def sensitivity(yv, pv, yt, pt, c_fp, ratios=SENS_RATIOS):
     return out
 
 
+# ---------------------------------------------------------------- per-customer (CLTV) cost model
+#
+# Customer i with value v_i (CLTV), offer cost c_offer, acceptance probability a:
+#   FN (churner not contacted)      v_i
+#   TP (churner contacted)          c_offer + (1 - a) * v_i     (offer paid; customer stays with probability a)
+#   FP (non-churner contacted)      c_offer
+#   TN                              0
+# Expected cost of contacting = c_offer + p (1 - a) v; of not contacting = p v. Contacting is cheaper exactly
+# when p > c_offer / (a v): the per-customer Bayes rule. The flat model is the special case FN = C_FN,
+# FP = C_FP, TP = 0, whose Bayes rule is p > C_FP / (C_FP + C_FN).
+
+COST_MODES = ("flat", "cltv")
+
+
+def customer_costs(y, contact, v, c_offer, accept_rate):
+    """Realised cost of each customer under the CLTV model."""
+    y, contact, v = np.asarray(y), np.asarray(contact, dtype=bool), np.asarray(v, dtype=float)
+    return np.where(contact, np.where(y == 1, c_offer + (1 - accept_rate) * v, c_offer),
+                    np.where(y == 1, v, 0.0))
+
+
+def flat_customer_costs(y, contact, c_fn, c_fp):
+    """Realised cost of each customer under the flat model (sums to confusion-based FN x C_FN + FP x C_FP)."""
+    y, contact = np.asarray(y), np.asarray(contact, dtype=bool)
+    return np.where(~contact & (y == 1), c_fn, 0.0) + np.where(contact & (y == 0), c_fp, 0.0)
+
+
+class CostModel:
+    """One cost model (flat or cltv) with everything a decision rule needs."""
+
+    def __init__(self, mode, c_fn=500.0, c_fp=100.0, c_offer=100.0, accept_rate=0.3):
+        if mode not in COST_MODES:
+            raise ValueError(mode)
+        self.mode, self.c_fn, self.c_fp, self.c_offer, self.accept_rate = mode, c_fn, c_fp, c_offer, accept_rate
+
+    @classmethod
+    def from_args(cls, args):
+        return cls(args.cost_mode, args.c_fn, args.c_fp, args.c_offer, args.accept_rate)
+
+    def label(self):
+        if self.mode == "flat":
+            return f"flat (C_FN = {self.c_fn:g}, C_FP = {self.c_fp:g})"
+        return f"cltv (c_offer = {self.c_offer:g}, accept_rate = {self.accept_rate:g})"
+
+    def costs(self, y, contact, v=None):
+        if self.mode == "flat":
+            return flat_customer_costs(y, contact, self.c_fn, self.c_fp)
+        return customer_costs(y, contact, v, self.c_offer, self.accept_rate)
+
+    def contact_skip_costs(self, y, v=None):
+        """(cost if contacted, cost if not contacted) for every customer, given the true label."""
+        n = len(y)
+        return self.costs(y, np.ones(n, bool), v), self.costs(y, np.zeros(n, bool), v)
+
+    def bayes_threshold(self, v=None):
+        """Probability above which contacting has lower expected cost (scalar for flat, per customer for cltv)."""
+        if self.mode == "flat":
+            return self.c_fp / (self.c_fp + self.c_fn)
+        return self.c_offer / (self.accept_rate * np.asarray(v, dtype=float))
+
+    def bayes_contact(self, p, v=None):
+        return np.asarray(p) > self.bayes_threshold(v)
+
+    def contact_value(self, p, v=None):
+        """Expected cost saved by contacting (positive = contact): E[cost | skip] - E[cost | contact]."""
+        p = np.asarray(p, dtype=float)
+        if self.mode == "flat":
+            return p * self.c_fn - (1 - p) * self.c_fp
+        return p * self.accept_rate * np.asarray(v, dtype=float) - self.c_offer
+
+    def retained_share(self):
+        """Share of a contacted churner's CLTV that is kept: 1 in the flat model (TP cost 0), a in cltv."""
+        return 1.0 if self.mode == "flat" else self.accept_rate
+
+
+def sweep_totals(p, cost_contact, cost_skip, grid=GRID, weights=None):
+    """Total cost at every grid threshold (contact when p >= t).
+
+    weights: None, a vector of per-customer weights, or a (B, n) matrix of bootstrap counts; the result then
+    has shape (len(grid),), or (B, len(grid)).
+    """
+    p, cc, cs = np.asarray(p, float), np.asarray(cost_contact, float), np.asarray(cost_skip, float)
+    A = (p[None, :] >= np.asarray(grid)[:, None]).astype(float)      # (G, n): contacted at threshold g
+    if weights is None:
+        return cs.sum() + A @ (cc - cs)
+    W = np.asarray(weights, float)
+    return (W @ cs)[..., None] + (W * (cc - cs)) @ A.T
+
+
+def pick_from_totals(totals, grid=GRID):
+    """Minimum-cost threshold (and its cost) per row of `totals`.
+
+    np.argmin returns the first minimum and the grid is ascending, so ties go to the lower threshold.
+    """
+    totals, grid = np.asarray(totals), np.asarray(grid)
+    idx = np.argmin(totals, axis=-1)
+    if totals.ndim == 1:
+        return float(grid[idx]), float(totals[idx])
+    return grid[idx], totals[np.arange(len(idx)), idx]
+
+
+def flat_counts_weighted(y, p, weights, grid=GRID):
+    """(FN, FP) count matrices of shape (B, G) for bootstrap count weights; integer maths, so ties are exact."""
+    y, p = np.asarray(y), np.asarray(p, float)
+    A = (p[None, :] >= np.asarray(grid)[:, None]).astype(np.int64)  # (G, n)
+    W = np.asarray(weights, np.int64)
+    fn = (W * (y == 1)) @ (1 - A).T
+    fp = (W * (y == 0)) @ A.T
+    return fn, fp
+
+
+def summarise(y, contact, costs, v, retained_share):
+    """Headline numbers for one decision (realised costs `costs` from a CostModel)."""
+    y, contact, v = np.asarray(y), np.asarray(contact, bool), np.asarray(v, float)
+    tp = int((contact & (y == 1)).sum())
+    fp = int((contact & (y == 0)).sum())
+    fn = int((~contact & (y == 1)).sum())
+    return {"total_cost": float(np.sum(costs)), "n_contacted": int(contact.sum()),
+            "tp": tp, "fp": fp, "fn": fn, "tn": int(len(y) - tp - fp - fn),
+            "recall": tp / (tp + fn) if tp + fn else 0.0, "precision": tp / (tp + fp) if tp + fp else 0.0,
+            "cltv_saved": float(retained_share * v[contact & (y == 1)].sum())}
+
+
 # ---------------------------------------------------------------- inputs
 
 def load_probs(path):
@@ -106,6 +229,14 @@ def load_probs(path):
     val, test = df[df.split == "val"], df[df.split == "test"]
     return (val.y_true.to_numpy().astype(int), val.proba.to_numpy().astype(float),
             test.y_true.to_numpy().astype(int), test.proba.to_numpy().astype(float))
+
+
+def load_cltv(split, y_check=None):
+    """Per-customer CLTV for a split, in the same row order as the *_probs.csv files."""
+    df = pd.read_csv(PROCESSED_DIR / f"cltv_{split}.csv")
+    if y_check is not None and not np.array_equal(df.Churn.to_numpy(), np.asarray(y_check)):
+        raise ValueError(f"cltv_{split}.csv is not aligned with the probability file")
+    return df.CLTV.to_numpy().astype(float), df.customerID.to_numpy()
 
 
 def f2_from_joblib(path):
@@ -119,11 +250,27 @@ def f2_from_json(path):
     return float(json.loads(Path(path).read_text())["threshold"]), f"{Path(path).name}:threshold"
 
 
-def cost_args(description):
+def cost_args(description, argv=None):
+    """Cost flags shared by every cost script, so the pipeline can pass the same flags to all of them.
+
+    flat mode uses --c-fn/--c-fp; cltv mode uses --c-offer/--accept-rate and each customer's CLTV.
+    Scripts that only implement one mode ignore the other mode's flags.
+    """
     ap = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--c-fn", type=float, default=500.0, help="cost of a missed churner (FN); placeholder")
-    ap.add_argument("--c-fp", type=float, default=100.0, help="cost of an unneeded retention offer (FP); placeholder")
-    return ap.parse_args()
+    ap.add_argument("--cost-mode", choices=COST_MODES, default="flat",
+                    help="flat: fixed C_FN/C_FP; cltv: per-customer costs from CLTV (default flat)")
+    ap.add_argument("--c-fn", type=float, default=500.0, help="flat mode: cost of a missed churner (FN); placeholder")
+    ap.add_argument("--c-fp", type=float, default=100.0, help="flat mode: cost of an unneeded retention offer (FP); placeholder")
+    ap.add_argument("--c-offer", type=float, default=100.0,
+                    help="cltv mode: cost of one retention offer (ASSUMPTION, default 100)")
+    ap.add_argument("--accept-rate", type=float, default=0.3,
+                    help="cltv mode: probability a contacted churner accepts and stays (ASSUMPTION, default 0.3)")
+    args = ap.parse_args(argv)
+    if not 0 < args.accept_rate <= 1:
+        ap.error("--accept-rate must be in (0, 1]")
+    if args.c_offer <= 0 or args.c_fn <= 0 or args.c_fp <= 0:
+        ap.error("costs must be positive")
+    return args
 
 
 def train_class_counts():

@@ -21,6 +21,7 @@ from churn.paths import ARTIFACTS_DIR, PROCESSED_DIR, SHAP_PLOTS_DIR  # noqa: E4
 
 SHAP_MODELS = {"logistic_regression": "Logistic Regression", "xgboost": "XGBoost"}
 DEPENDENCE = ["tenure", "MonthlyCharges", "Contract_Month_to_month", "Contract_One_year", "Contract_Two_year"]
+SEED = 42  # shap's beeswarm/scatter shuffle and jitter points with numpy's global RNG; seed it so plots reproduce
 
 
 def load_features(split, kind):
@@ -72,6 +73,7 @@ def global_plots(model, title):
     """Beeswarm, mean |SHAP| bar and dependence plots for one model."""
     SHAP_PLOTS_DIR.mkdir(parents=True, exist_ok=True)
     ex = explanation(model)
+    np.random.seed(SEED)
     shap.plots.beeswarm(ex, max_display=15, show=False)
     plt.title(f"{title}: SHAP values on test (log-odds)", loc="left", fontsize=11)
     _save(SHAP_PLOTS_DIR / f"beeswarm_{model}.png")
@@ -79,6 +81,7 @@ def global_plots(model, title):
     plt.title(f"{title}: mean |SHAP| on test (log-odds)", loc="left", fontsize=11)
     _save(SHAP_PLOTS_DIR / f"bar_{model}.png")
     fig, axes = plt.subplots(1, len(DEPENDENCE), figsize=(4.2 * len(DEPENDENCE), 3.8))
+    np.random.seed(SEED)
     for ax, feat in zip(axes, DEPENDENCE):
         shap.plots.scatter(ex[:, feat], ax=ax, show=False, color="#2a78d6")
         ax.set_title(feat, fontsize=10)

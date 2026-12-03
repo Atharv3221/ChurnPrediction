@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the full churn pipeline. All human-readable outputs go to results/.
 # Optional cost overrides: ./run_pipeline.sh --c-fn 500 --c-fp 100 --c-offer 100 --accept-rate 0.3
+# (or --offer-frac F instead of --c-offer: c_offer = F x mean training-set CLTV)
 set -euo pipefail
 cd "$(dirname "$0")"
 PY=venv/bin/python
@@ -24,4 +25,6 @@ for mode in flat cltv; do
 done
 $PY $SRC/cost/threshold_stability.py "$@"
 $PY $SRC/reporting/cltv_report.py
+$PY $SRC/cost/budget_targeting.py "$@"
+$PY $SRC/reporting/budget_report.py
 $PY $SRC/reporting/build_all_results.py

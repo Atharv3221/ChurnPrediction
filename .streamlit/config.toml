@@ -1,13 +1,35 @@
 # Dashboard theme. Warm paper background, near-black ink, one amber accent for risk and cost, muted neutrals.
-# Font: IBM Plex Sans (IBM's typeface, for an IBM dataset; tabular figures for cost columns). Loaded from Google
-# Fonts; falls back to the system sans-serif offline. Small extra rules live in app/style.css.
+# Font: IBM Plex Sans (IBM's typeface, for an IBM dataset; tabular figures for cost columns), served locally from
+# app/static/fonts/ (SIL Open Font License, see LICENSE.txt there) so the app looks the same offline; the system
+# sans-serif stack is the fallback. Small extra rules live in app/style.css.
+[server]
+enableStaticServing = true
+
 [theme]
-font = "IBM Plex Sans:https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap, sans-serif"
+font = "IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif"
 headingFontWeights = [600, 600, 600, 500, 500, 500]
 baseRadius = "6px"
 buttonRadius = "6px"
 showWidgetBorder = true
 showSidebarBorder = true
+
+[[theme.fontFaces]]
+family = "IBM Plex Sans"
+url = "app/static/fonts/IBMPlexSans-Regular.woff2"
+weight = 400
+style = "normal"
+
+[[theme.fontFaces]]
+family = "IBM Plex Sans"
+url = "app/static/fonts/IBMPlexSans-Medium.woff2"
+weight = 500
+style = "normal"
+
+[[theme.fontFaces]]
+family = "IBM Plex Sans"
+url = "app/static/fonts/IBMPlexSans-SemiBold.woff2"
+weight = 600
+style = "normal"
 
 [theme.light]
 primaryColor = "#B86E00"

@@ -8,7 +8,7 @@ decision threshold.
 import plotly.graph_objects as go
 import streamlit as st
 
-FONT = "IBM Plex Sans, -apple-system, Segoe UI, sans-serif"
+FONT = "IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif"
 PALETTE = {
     "light": {"paper": "#F6F4EF", "card": "#FCFBF8", "ink": "#1E1D1A", "muted": "#615D55", "border": "#DCD6CA",
               "grid": "#E6E1D7", "accent": "#B86E00", "accent_text": "#8A5300", "accent_soft": "rgba(184,110,0,0.12)", "accent_mid": "rgba(184,110,0,0.45)",

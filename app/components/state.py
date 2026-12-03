@@ -76,8 +76,12 @@ def current():
     return Settings(**{k: st.session_state[cfg(k)] for k in KEYS})
 
 
-def sidebar():
-    """Render the global controls. Widgets are bound to session_state keys, so they persist across pages."""
+def sidebar(locked_calibrated=None):
+    """Render the global controls. Widgets are bound to session_state keys, so they persist across pages.
+
+    locked_calibrated: a one-line reason when the current page always uses calibrated probabilities; the toggle is
+    then shown switched on and greyed out, and the stored setting is left unchanged for the other pages.
+    """
     with st.sidebar:
         st.markdown("**Settings for every page**")
         st.selectbox("Model", list(MODELS), format_func=MODELS.get, **_bind("model"))
@@ -95,9 +99,13 @@ def sidebar():
                                                    "equals the pipeline default c_offer = 100.")
             st.slider("accept_rate, share of contacted churners who stay", 0.05, 1.0, step=0.05, **_bind("accept_rate"))
             st.caption(f"c_offer = {current().c_offer:,.2f}")
-        st.toggle("Use calibrated probabilities", **_bind("calibrated"),
-                  help="Platt or isotonic calibration fitted on out-of-fold training predictions "
-                       "(artifacts/<model>_probs_calibrated.csv).")
+        if locked_calibrated:
+            st.toggle("Use calibrated probabilities", value=True, disabled=True, key="w_calibrated_locked")
+            st.caption(locked_calibrated)
+        else:
+            st.toggle("Use calibrated probabilities", **_bind("calibrated"),
+                      help="Platt or isotonic calibration fitted on out-of-fold training predictions "
+                           "(artifacts/<model>_probs_calibrated.csv).")
         st.button("Reset to defaults", on_click=reset, width="stretch")
         st.caption("Read-only: results are recomputed from saved probabilities. Nothing is retrained.")
     return current()

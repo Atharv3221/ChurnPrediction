@@ -14,8 +14,7 @@ from components.theme import c, model_color, show
 s = state.current()
 ui.header("Budget targeting", f"{MODELS[s.model]}: with room for only K% of customers, who should get the offer?")
 cm = s.cost_model("cltv")
-notes = ["**Calibrated probabilities are always used here:** expected profit p x accept_rate x CLTV - c_offer needs "
-         "honest probabilities."] if not s.calibrated else []
+notes = []
 if s.cost_mode == "flat":
     notes.append("Budget targeting uses the per-customer CLTV model; the sidebar's CLTV settings apply.")
 notes.append(f"**Assumptions:** c_offer = {money(cm.c_offer)} (offer_frac {s.offer_frac:.4f} of mean training CLTV) "

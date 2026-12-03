@@ -107,13 +107,30 @@ if an:
     items.append({"label": "LR SHAP vs LR coefficients", "value": f"{sp['lr_shap_vs_lr_coef']['all_features']:.2f}"})
     ui.cards(items)
     rank = pd.DataFrame(an["ranks"]["rows"]).rename(columns={
-        "feature": "Feature", "lr_shap_rank": "LR SHAP rank", "xgb_shap_rank": "XGBoost SHAP rank",
-        "lr_coef_rank": "LR coefficient rank", "lr_coef": "LR coefficient"})
-    rank["LR coefficient"] = rank["LR coefficient"].map(lambda x: f"{x:+.3f}")
-    st.dataframe(rank[["Feature", "LR SHAP rank", "XGBoost SHAP rank", "LR coefficient rank", "LR coefficient"]],
-                 hide_index=True, width="stretch", height=360)
-    st.caption("Top 15 features by LR SHAP. The models agree more on which kinds of information matter than on single "
-               "features. LR coefficients are on standardised continuous features and 0/1 binaries.")
+        "feature": "Feature", "lr_shap_rank": "LR SHAP", "xgb_shap_rank": "XGBoost SHAP",
+        "lr_coef_rank": "LR coef.", "lr_coef": "LR coefficient"})
+    tcol, ccol = st.columns([3, 2], gap="large")
+    with tcol:
+        narrow = st.column_config.NumberColumn(width="small")
+        st.dataframe(rank[["Feature", "LR SHAP", "XGBoost SHAP", "LR coef."]],
+                     hide_index=True, width="stretch", height=520,
+                     column_config={"Feature": st.column_config.TextColumn(width="medium"), "LR SHAP": narrow,
+                                    "XGBoost SHAP": narrow, "LR coef.": narrow})
+        st.caption("Rank of each feature (1 = most important) by LR mean |SHAP|, XGBoost mean |SHAP| and LR "
+                   "|coefficient|; top 15 by LR SHAP. The models agree more on which kinds of information matter "
+                   "than on single features.")
+    with ccol:
+        coef = data.lr_coefficients()
+        top = pd.concat([coef.nsmallest(10), coef.nlargest(10)]).sort_values()
+        fig = go.Figure(go.Bar(x=top.to_numpy(), y=top.index, orientation="h",
+                               marker_color=[c("accent") if v > 0 else model_color("logistic_regression") for v in top],
+                               hovertemplate="%{y}<br>coefficient %{x:+.3f}<extra></extra>"))
+        fig.add_vline(x=0, line=dict(color=c("muted"), width=1))
+        fig.update_layout(title=dict(text="Logistic Regression coefficients", font=dict(size=14), x=0, xanchor="left"),
+                          xaxis=dict(title="Log-odds per unit"), yaxis=dict(tickfont=dict(size=11)), showlegend=False)
+        show(fig, height=520)
+        st.caption("Top 10 that raise churn odds (amber) and top 10 that lower them. Continuous features are "
+                   "standardised, binaries are 0/1, so sizes compare within each kind.")
 
 st.subheader("Do explanations match stated churn reasons?")
 if an:

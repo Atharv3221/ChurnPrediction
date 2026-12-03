@@ -32,3 +32,41 @@ def test_every_page_renders(name):
         if at.exception:
             failed[page] = [e.message[:300] for e in at.exception]
     assert not failed, failed
+
+
+SIDEBAR_SCRIPT = """
+import sys
+for p in ({src!r}, {app!r}):
+    sys.path.insert(0, p)
+import streamlit as st
+from components import state
+state.init()
+state.sidebar(locked_calibrated=st.session_state.get("lock_reason"))
+"""
+
+
+def _sidebar_app():
+    root = Path(APP).resolve().parents[1]
+    return AppTest.from_string(SIDEBAR_SCRIPT.format(src=str(root / "src"), app=str(root / "app")), default_timeout=60)
+
+
+def test_calibrated_toggle_locks_on_calibrated_only_pages():
+    # AppTest does not capture the entry script's sidebar after switch_page, so the sidebar is tested directly.
+    at = _sidebar_app()
+    at.session_state["cfg_calibrated"] = False
+    at.session_state["lock_reason"] = "This page always uses calibrated probabilities: expected profit needs them."
+    at.run()
+    t = [x for x in at.sidebar.toggle if x.label == "Use calibrated probabilities"]
+    assert len(t) == 1 and t[0].value is True and t[0].disabled
+    assert any("always uses calibrated" in c.value for c in at.sidebar.caption)
+    assert at.session_state["cfg_calibrated"] is False          # the stored setting is untouched
+
+
+def test_calibrated_toggle_free_elsewhere():
+    at = _sidebar_app()
+    at.session_state["cfg_calibrated"] = False
+    at.run()
+    t = [x for x in at.sidebar.toggle if x.label == "Use calibrated probabilities"]
+    assert len(t) == 1 and not t[0].disabled and t[0].value is False
+    t[0].set_value(True).run()
+    assert at.session_state["cfg_calibrated"] is True           # the toggle writes the stored setting

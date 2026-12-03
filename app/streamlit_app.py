@@ -18,7 +18,7 @@ import streamlit as st  # noqa: E402
 
 from components import state, ui  # noqa: E402
 
-st.set_page_config(page_title="Churn decisions", page_icon=":material/donut_small:", layout="wide")
+st.set_page_config(page_title="Churn decisions", page_icon=str(ROOT / "app" / "static" / "favicon.png"), layout="wide")
 ui.inject_css()
 state.init()
 
@@ -41,6 +41,9 @@ PAGES = {
     "Files": [st.Page("pages/reports.py", title="Reports", icon=":material/description:")],
 }
 
+# Pages whose maths only makes sense on calibrated probabilities: the sidebar shows the toggle locked on there.
+CALIBRATED_ONLY = {"budget": "This page always uses calibrated probabilities: expected profit needs them."}
+
 nav = st.navigation(PAGES)
-state.sidebar()
+state.sidebar(locked_calibrated=CALIBRATED_ONLY.get(nav.url_path))
 nav.run()

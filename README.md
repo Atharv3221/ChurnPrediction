@@ -120,6 +120,12 @@ Pages, grouped in the navigation:
 |---|---|
 | ![Cost explorer](docs/screenshots/after/desktop_04_cost_explorer.png) | ![Customer view](docs/screenshots/after/nondefault_xgb_cltv_calibrated_customer.png) |
 
+When you edit files under `app/components/`, restart the server (stop it and run the command again). Streamlit
+re-runs edited page files automatically but keeps already-imported helper modules in memory.
+
+The IBM Plex Sans font files are bundled in `app/static/fonts/` (SIL Open Font License) and served by Streamlit's
+static file serving, so the app looks the same offline.
+
 **Design.** Warm paper background, near-black text and a single amber accent reserved for risk, cost and the
 decision threshold; muted neutrals everywhere else. IBM Plex Sans, IBM's own typeface for an IBM dataset, with
 tabular figures for cost columns. Each model keeps one colour on every chart (blue, magenta, green; checked for

@@ -89,3 +89,11 @@ def md_table(report, heading):
         return None
     rows = [[c.strip() for c in l.strip("|").split("|")] for l in lines]
     return pd.DataFrame(rows[2:], columns=rows[0])
+
+
+@st.cache_data(show_spinner=False)
+def lr_coefficients():
+    """Logistic Regression coefficients (log-odds per unit; standardised continuous features, 0/1 binaries)."""
+    import joblib
+    obj = joblib.load(ARTIFACTS_DIR / "logistic_regression.joblib")
+    return pd.Series(obj["model"].coef_.ravel(), index=obj["feature_names"])

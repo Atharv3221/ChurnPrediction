@@ -27,4 +27,9 @@ $PY $SRC/cost/threshold_stability.py "$@"
 $PY $SRC/reporting/cltv_report.py
 $PY $SRC/cost/budget_targeting.py "$@"
 $PY $SRC/reporting/budget_report.py
+# Stage 6: SHAP explanations (saved models only, no flags needed)
+$PY $SRC/explain/shap_lr.py
+$PY $SRC/explain/shap_xgb.py
+$PY $SRC/explain/shap_analysis.py
+$PY $SRC/reporting/shap_report.py
 $PY $SRC/reporting/build_all_results.py

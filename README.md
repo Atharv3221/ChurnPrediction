@@ -23,10 +23,12 @@ src/churn/
   eda.py                       stage 1: missing values + EDA
   features.py                  stage 2: features, split, scaling
   models/                      stage 3: train_logistic_regression.py, train_mlp.py, train_xgboost.py
-  cost/                        stage 4: cost_<model>.py, cost_compare.py
+  cost/                        stage 4: core.py (shared cost logic), cost_<model>.py, cost_compare.py,
+                               calibration.py (Platt/isotonic calibration experiment)
   reporting/build_all_results.py
 artifacts/                     models, saved probabilities, cost/metric JSON
 results/                       reports (*.md, *.txt), plots/, all-result.md
+tests/                         pytest unit tests (cost maths, split integrity)
 app/streamlit_app.py           dashboard
 run_pipeline.sh                full pipeline (Linux/macOS)
 run_pipeline.bat               full pipeline (Windows)
@@ -68,6 +70,13 @@ Individual stages run from the project root, with the same flags:
 ```bash
 venv/bin/python src/churn/cost/cost_logistic_regression.py --c-fn 500 --c-fp 100
 venv/bin/python src/churn/cost/cost_compare.py --c-fn 500 --c-fp 100
+venv/bin/python src/churn/cost/calibration.py --c-fn 500 --c-fp 100
+```
+
+Run the tests from the project root (`venv\Scripts\python -m pytest` on Windows):
+
+```bash
+venv/bin/python -m pytest
 ```
 
 On Windows, use `venv\Scripts\python` instead, and set `PYTHONUTF8=1` first (`set PYTHONUTF8=1` in Command
@@ -87,11 +96,15 @@ costs live from `artifacts/*_probs.csv`, so it needs no retraining. Its pages ar
 - Model comparison
 - Cost explorer (sliders for C_FN, C_FP and the threshold)
 - Sensitivity
+- Calibration (reliability diagrams, textbook vs swept threshold)
 - EDA
 - Reports
 - Logistic Regression coefficients
 
 ## Status
 
-Stages 1–4 (EDA, features, models, cost-sensitive thresholds) are done. Still to do: stage 5, real business
-costs, and stage 6, SHAP explanations.
+Stages 1–4 (EDA, features, models, cost-sensitive thresholds) are done, plus a probability calibration
+experiment. After Platt or isotonic calibration (fitted on out-of-fold training predictions), the textbook threshold
+C_FP/(C_FP+C_FN) gives a test cost within bootstrap noise of the validation-swept threshold. See
+[`results/calibration_report.md`](results/calibration_report.md). Still to do: stage 5, real business costs, and
+stage 6, SHAP explanations.

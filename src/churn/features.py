@@ -95,30 +95,43 @@ def encode(df):
     return df
 
 
-def main():
-    df = pd.read_csv(CLEAN_PATH)
-    y = df["Churn"].map({"Yes": 1, "No": 0}).rename("Churn")
+CONTINUOUS = [
+    "tenure", "MonthlyCharges", "LogTotalCharges", "AvgMonthlyCharge",
+    "ChargeIncrease", "NumAddonServices", "NumServices",
+]
 
+
+def build_xy(df):
+    """Feature matrix X and 0/1 target y from the cleaned data (index = row of data_clean.csv)."""
+    y = df["Churn"].map({"Yes": 1, "No": 0}).rename("Churn")
     X = encode(extract_features(df.drop(columns=["customerID", "Churn"])))
     # TotalCharges is replaced by its log; it is also ~ tenure * MonthlyCharges.
     X = X.drop(columns=["TotalCharges"])
     assert X.isna().sum().sum() == 0
+    return X, y
 
-    continuous = [
-        "tenure", "MonthlyCharges", "LogTotalCharges", "AvgMonthlyCharge",
-        "ChargeIncrease", "NumAddonServices", "NumServices",
-    ]
 
-    section("FEATURES")
-    print(f"{X.shape[1]} features, {len(continuous)} continuous, {X.shape[1] - len(continuous)} binary")
-    print(X.dtypes.to_string())
-
+def split_data(X, y):
+    """Stratified 70/15/15 split. Returns X_train, X_val, X_test, y_train, y_val, y_test (original index kept)."""
     X_rest, X_test, y_rest, y_test = train_test_split(
         X, y, test_size=TEST_SIZE, stratify=y, random_state=RANDOM_STATE
     )
     X_train, X_val, y_train, y_val = train_test_split(
         X_rest, y_rest, test_size=VAL_SIZE / (1 - TEST_SIZE), stratify=y_rest, random_state=RANDOM_STATE
     )
+    return X_train, X_val, X_test, y_train, y_val, y_test
+
+
+def main():
+    X, y = build_xy(pd.read_csv(CLEAN_PATH))
+
+    continuous = CONTINUOUS
+
+    section("FEATURES")
+    print(f"{X.shape[1]} features, {len(continuous)} continuous, {X.shape[1] - len(continuous)} binary")
+    print(X.dtypes.to_string())
+
+    X_train, X_val, X_test, y_train, y_val, y_test = split_data(X, y)
     section("SPLIT")
     for name, Xs, ys in [("Train", X_train, y_train), ("Val", X_val, y_val), ("Test", X_test, y_test)]:
         print(f"{name + ':':6} {Xs.shape}, churn rate {ys.mean():.3f}")

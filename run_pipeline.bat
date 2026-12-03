@@ -18,4 +18,5 @@ for %%m in (logistic_regression mlp xgboost) do (
     %PY% %SRC%\cost\cost_%%m.py %* || exit /b 1
 )
 %PY% %SRC%\cost\cost_compare.py %* || exit /b 1
+%PY% %SRC%\cost\calibration.py %* || exit /b 1
 %PY% %SRC%\reporting\build_all_results.py || exit /b 1

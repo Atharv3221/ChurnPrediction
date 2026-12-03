@@ -229,7 +229,7 @@ def write_report(o, title, model_note, out_md):
          f"- Theoretical Bayes-optimal threshold for *calibrated* probabilities: C_FP / (C_FP + C_FN) = "
          f"{c_fp:g} / ({c_fp:g} + {c_fn:g}) = **{theo:.4f}**. The model was trained with class weighting, which "
          "inflates churn probabilities above the true 26.5% base rate, so the swept threshold can differ from it "
-         "until the probabilities are calibrated.",
+         "until the probabilities are calibrated (see `calibration_report.md`).",
          f"- Three thresholds are scored **once each** on test (n={n_t}): 0.50, the previous F2 threshold "
          f"({f2_thr:.2f}, from `{o['f2_threshold_source_key']}`) and the validation cost-optimal threshold. "
          "Accuracy is reported but never optimised.\n",

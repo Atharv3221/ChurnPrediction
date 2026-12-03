@@ -1,7 +1,7 @@
 """Build all-result.md: one detailed document with every result, the progress and all plots.
 
 Stitches together results/README.md (overview + progress), the EDA and feature
-reports, the per-model reports and the cost-sensitive reports. Headings are
+reports, the per-model reports, the cost-sensitive reports and the calibration report. Headings are
 demoted one level. The file is written to results/, so links to plots/ and the
 other reports stay relative and need no rewriting.
 Rerun after the pipeline (run_pipeline.sh does this automatically).
@@ -50,7 +50,8 @@ def main():
         ("3. Feature Extraction & Scaling", "features"),
         ("4. Model Results", "models"),
         ("5. Cost-Sensitive Analysis", "cost"),
-        ("6. Reproducing the Results", "repro"),
+        ("6. Probability Calibration", "calibration"),
+        ("7. Reproducing the Results", "repro"),
     ]
     anchor = lambda t: re.sub(r"[^\w\- ]", "", t.lower()).replace(" ", "-")
     parts = [
@@ -84,9 +85,12 @@ def main():
         parts.append(embed_md(RES / f"cost_{key}.md", demote=2))
 
     parts.append(f"## {sections[5][0]}\n")
+    parts.append(embed_md(RES / "calibration_report.md", demote=2))
+
+    parts.append(f"## {sections[6][0]}\n")
     parts.append(
         "```bash\n"
-        "./run_pipeline.sh                        # full pipeline (EDA → features → models → cost → this file)\n"
+        "./run_pipeline.sh                        # full pipeline (EDA → features → models → cost → calibration → this file)\n"
         "./run_pipeline.sh --c-fn 800 --c-fp 50   # with real business costs\n"
         "```\n"
     )

@@ -16,4 +16,5 @@ for m in logistic_regression mlp xgboost; do
     $PY $SRC/cost/cost_$m.py "$@"
 done
 $PY $SRC/cost/cost_compare.py "$@"
+$PY $SRC/cost/calibration.py "$@"
 $PY $SRC/reporting/build_all_results.py

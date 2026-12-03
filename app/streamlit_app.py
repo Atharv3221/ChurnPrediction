@@ -428,7 +428,7 @@ def page_eda():
 
 
 REPORTS = ["logistic_regression.md", "mlp.md", "xgboost.md", "cost_logistic_regression.md", "cost_mlp.md",
-           "cost_xgboost.md", "cost_comparison.md"]
+           "cost_xgboost.md", "cost_comparison.md", "calibration_report.md"]
 
 
 def render_markdown(md):
@@ -473,11 +473,73 @@ def page_coefficients():
                "Source: artifacts/logistic_regression.joblib.")
 
 
+CAL_METHODS = {"uncalibrated": "Uncalibrated", "platt": "Platt (sigmoid)", "isotonic": "Isotonic"}
+
+
+def page_calibration():
+    page_header("Calibration",
+                "Do calibrated probabilities make the textbook threshold C_FP / (C_FP + C_FN) as good as the "
+                "threshold swept on validation?")
+    path = ARTIFACTS_DIR / "calibration.json"
+    if not path.exists():
+        st.info("artifacts/calibration.json not found. Run the pipeline (calibration stage) first.")
+        return
+    cal = load_json("calibration.json")
+    c_fn, c_fp = cal["c_fn"], cal["c_fp"]
+    st.caption(f"Calibrators were fitted on {cal['n_folds']}-fold out-of-fold predictions on the training set, never "
+               f"on validation or test. Costs used: C_FN = {money(c_fn)}, C_FP = {money(c_fp)}, textbook threshold "
+               f"{c_fp / (c_fp + c_fn):.3f}. Source: artifacts/calibration.json.")
+
+    rows = []
+    for key, name in MODELS.items():
+        for m, label in CAL_METHODS.items():
+            t, r = cal["models"][key]["metrics"]["test"][m], cal["models"][key]["main"][m]
+            rows.append({"Model": name, "Calibration": label, "Test Brier": t["brier"], "Test ECE": t["ece"],
+                         "Swept thr (val)": r["swept_threshold"], "Test cost (swept)": r["test_cost_swept"],
+                         "Test cost (textbook)": r["test_cost_textbook"], "Gap": r["gap"],
+                         "Gap 95% CI": f"[{r['gap_ci_low']:+,.0f}, {r['gap_ci_high']:+,.0f}]",
+                         "Within noise": "yes" if r["within_noise"] else "no"})
+    st.subheader("Textbook vs swept threshold")
+    st.caption("Gap = test cost at the textbook threshold minus test cost at the validation-swept threshold "
+               "(positive = textbook is worse). Within noise = the paired-bootstrap 95% CI of the gap contains 0.")
+    show_table(pd.DataFrame(rows), {"Test Brier": "{:.4f}", "Test ECE": "{:.4f}", "Swept thr (val)": "{:.2f}",
+                                    "Test cost (swept)": "{:,.0f}", "Test cost (textbook)": "{:,.0f}",
+                                    "Gap": "{:+,.0f}"},
+               highlight_col="Calibration", highlight_value="Uncalibrated")
+
+    st.subheader("Across cost ratios")
+    model = st.selectbox("Model", list(MODELS), format_func=MODELS.get, key="cal_model")
+    ratio_rows = []
+    for m, label in CAL_METHODS.items():
+        for r in cal["models"][model]["ratios"][m]:
+            ratio_rows.append({"Calibration": label, "C_FN / C_FP": r["ratio"], "Textbook thr": r["textbook_threshold"],
+                               "Swept thr (val)": r["swept_threshold"], "Test cost (swept)": r["test_cost_swept"],
+                               "Test cost (textbook)": r["test_cost_textbook"], "Gap": r["gap"],
+                               "Within noise": "yes" if r["within_noise"] else "no"})
+    show_table(pd.DataFrame(ratio_rows), {"C_FN / C_FP": "{:g}", "Textbook thr": "{:.3f}", "Swept thr (val)": "{:.2f}",
+                                          "Test cost (swept)": "{:,.0f}", "Test cost (textbook)": "{:,.0f}",
+                                          "Gap": "{:+,.0f}"},
+               highlight_col="Calibration", highlight_value="Uncalibrated", height=35 * (len(ratio_rows) + 1) + 3)
+
+    st.subheader("Reliability diagrams (test)")
+    cols = st.columns(len(MODELS), gap="large")
+    for col, (key, name) in zip(cols, MODELS.items()):
+        with col:
+            png = PLOTS_DIR / f"calibration_{key}.png"
+            if png.exists():
+                st.image(str(png), width="stretch")
+                st.caption(f"{name}. Points on the diagonal are perfectly calibrated.")
+
+    st.subheader("Conclusion")
+    st.markdown("\n".join(f"- {x}" for x in cal["conclusion"]))
+
+
 PAGES = {
     "Overview": page_overview,
     "Model comparison": page_models,
     "Cost explorer": page_cost_explorer,
     "Sensitivity": page_sensitivity,
+    "Calibration": page_calibration,
     "EDA": page_eda,
     "Reports": page_reports,
     "LR coefficients": page_coefficients,

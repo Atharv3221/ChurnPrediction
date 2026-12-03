@@ -5,7 +5,6 @@ artifacts/cost_<model>.json) and its saved val/test probabilities. The model is
 chosen by VALIDATION cost; test cost is reported once, with a paired bootstrap
 over test customers to show whether the cost differences are meaningful.
 """
-import argparse
 import json
 import sys
 from itertools import combinations
@@ -15,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # put src/ on the path when run as a script
-from churn.cost.core import MODELS  # noqa: E402
+from churn.cost.core import MODELS, cost_args  # noqa: E402
 from churn.paths import ARTIFACTS_DIR, RESULTS_DIR  # noqa: E402
 
 ART = ARTIFACTS_DIR
@@ -36,10 +35,7 @@ def cost_per_row(y, proba, thr, c_fn, c_fp):
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--c-fn", type=float, default=500)
-    ap.add_argument("--c-fp", type=float, default=100)
-    args = ap.parse_args()
+    args = cost_args(__doc__)  # shared flags; this stage uses the flat costs --c-fn/--c-fp
 
     rows, test_costs = [], {}
     y_test_ref = None

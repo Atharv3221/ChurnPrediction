@@ -22,10 +22,12 @@ src/churn/
   paths.py                     all project paths (pathlib), imported by every script
   eda.py                       stage 1: missing values + EDA
   features.py                  stage 2: features, split, scaling
+  cltv_data.py                 stage 5: per-customer CLTV from the IBM 33-column file (cost input only)
   models/                      stage 3: train_logistic_regression.py, train_mlp.py, train_xgboost.py
   cost/                        stage 4: core.py (shared cost logic), cost_<model>.py, cost_compare.py,
-                               calibration.py (Platt/isotonic calibration experiment)
-  reporting/build_all_results.py
+                               calibration.py (Platt/isotonic calibration experiment),
+                               decision_rules.py, threshold_stability.py, empc.py (stage 5)
+  reporting/build_all_results.py, cltv_report.py
 artifacts/                     models, saved probabilities, cost/metric JSON
 results/                       reports (*.md, *.txt), plots/, all-result.md
 tests/                         pytest unit tests (cost maths, split integrity)
@@ -55,8 +57,13 @@ venv\Scripts\pip install -r requirements.txt
 
 ```bash
 ./run_pipeline.sh                          # placeholder costs (C_FN=500, C_FP=100)
-./run_pipeline.sh --c-fn 800 --c-fp 50     # real business costs
+./run_pipeline.sh --c-fn 800 --c-fp 50     # other flat costs
+./run_pipeline.sh --c-offer 50 --accept-rate 0.5   # other CLTV-mode assumptions
 ```
+
+The data step needs `data/raw/telco_ibm_33col.xlsx` (IBM's 33-column Telco release) for the CLTV column.
+Each run computes both cost modes: the flat baseline (`--c-fn`, `--c-fp`) and the per-customer CLTV model
+(`--c-offer`, `--accept-rate`).
 
 On Windows, use the batch file with the same flags (in PowerShell, prefix it with `.\`):
 
@@ -94,9 +101,10 @@ Then open http://localhost:8501. The app is read-only. It loads the saved artifa
 costs live from `artifacts/*_probs.csv`, so it needs no retraining. Its pages are:
 - Overview
 - Model comparison
-- Cost explorer (sliders for C_FN, C_FP and the threshold)
+- Cost explorer (flat or per-customer CLTV costs; sliders for the costs, assumptions and threshold)
 - Sensitivity
 - Calibration (reliability diagrams, textbook vs swept threshold)
+- Customer view (one customer's CLTV, churn probability, personal threshold and value of contacting them)
 - EDA
 - Reports
 - Logistic Regression coefficients
@@ -106,5 +114,11 @@ costs live from `artifacts/*_probs.csv`, so it needs no retraining. Its pages ar
 Stages 1–4 (EDA, features, models, cost-sensitive thresholds) are done, plus a probability calibration
 experiment. After Platt or isotonic calibration (fitted on out-of-fold training predictions), the textbook threshold
 C_FP/(C_FP+C_FN) gives a test cost within bootstrap noise of the validation-swept threshold. See
-[`results/calibration_report.md`](results/calibration_report.md). Still to do: stage 5, real business costs, and
-stage 6, SHAP explanations.
+[`results/calibration_report.md`](results/calibration_report.md).
+
+Stage 5 is done: costs per customer from IBM's CLTV score (a missed churner costs their CLTV; an offer costs
+`c_offer` and keeps a contacted churner with probability `accept_rate`, both assumptions set by flags). The flat
+costs are kept as the baseline. With calibrated probabilities, the per-customer Bayes rule
+p > c_offer / (accept_rate × CLTV) is the cheapest rule for every model, but not significantly cheaper than a
+global threshold swept on validation. See [`results/cltv_cost_report.md`](results/cltv_cost_report.md).
+Still to do: stage 6, SHAP explanations.

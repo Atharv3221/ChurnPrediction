@@ -16,6 +16,7 @@ _Last updated: 2026-12-03 (stage 5)_
 | 4. Cost-sensitive threshold selection | Done (placeholder costs) | [cost_comparison.md](cost_comparison.md), `cost_<model>.md` |
 | 4b. Probability calibration experiment | Done (placeholder costs) | [calibration_report.md](calibration_report.md), `plots/calibration_<model>.png` |
 | 5. Per-customer costs from CLTV | Done (c_offer, accept_rate are assumptions) | [cltv_cost_report.md](cltv_cost_report.md), `plots/cltv_cost_vs_contacted.png`, `plots/threshold_stability.png` |
+| 5b. Cost regimes and fixed-budget targeting | Done (c_offer, accept_rate are assumptions) | [budget_targeting_report.md](budget_targeting_report.md), `plots/cost_regime_heatmap_<model>.png`, `plots/budget_targeting_<model>.png` |
 | 6. SHAP analysis | **To do** | – |
 
 ## 1. Data and missing values
@@ -150,6 +151,20 @@ For reference: contacting nobody costs 1,132,136 and contacting everyone 898,195
 - **Threshold stability:** re-sweeping on 1,000 bootstrap resamples of validation moves the uncalibrated threshold
   by a standard deviation of 0.07-0.12. The calibrated textbook threshold has no spread.
 
+## 5b. Cost regimes and fixed-budget targeting
+
+The offer cost is set as a fraction of the mean training-set CLTV (4,404.85) with `--offer-frac`:
+offer_frac 0.05, 0.10, 0.20 and 0.30 give c_offer = 220, 440, 881, 1,321.
+
+- **Cost regimes** (offer_frac x accept_rate, 16 settings per model): the per-customer Bayes rule is significantly
+  cheaper than one global threshold in 9 of 48 cells and never significantly more expensive. The significant cells
+  all have break-even probability offer_frac / accept_rate of about 0.33-0.67, i.e. when only part of the customer
+  base is worth an offer.
+- **Fixed budget** (K = 5-30% of test customers): ranking by expected profit p x accept_rate x CLTV - c_offer
+  earns more than ranking by churn probability in every (model, K) case, significantly at K = 10% and 15% for every
+  model. It reaches fewer churners but more valuable ones. With equal budgets the offer cost cancels from this
+  difference; it only decides whether the campaign pays at all.
+
 ## Files in this folder
 
 | File | Contents |
@@ -161,7 +176,8 @@ For reference: contacting nobody costs 1,132,136 and contacting everyone 898,195
 | `cost_comparison.md` | Cross-model comparison, model selection and bootstrap significance |
 | `calibration_report.md` | Platt/isotonic calibration, reliability, textbook-vs-swept threshold at every cost ratio |
 | `cltv_cost_report.md` | Stage 5: CLTV join and stats, decision rules, bootstrap, sensitivity, EMPC, threshold stability |
-| `plots/` | EDA charts, validation cost curves, reliability diagrams, CLTV cost-vs-contacted, threshold stability |
+| `budget_targeting_report.md` | Cost regimes (offer_frac x accept_rate) and fixed-budget targeting, with bootstrap CIs |
+| `plots/` | EDA charts, validation cost curves, reliability diagrams, CLTV cost-vs-contacted, threshold stability, cost-regime heatmaps, budget targeting |
 
 ## How to reproduce
 
@@ -169,6 +185,7 @@ For reference: contacting nobody costs 1,132,136 and contacting everyone 898,195
 ./run_pipeline.sh                          # full pipeline, flat and CLTV cost modes, default assumptions
 ./run_pipeline.sh --c-fn 800 --c-fp 50     # other flat costs
 ./run_pipeline.sh --c-offer 50 --accept-rate 0.5   # other CLTV-mode assumptions
+./run_pipeline.sh --offer-frac 0.1                 # c_offer as a share of mean training-set CLTV
 ```
 
 The pipeline uses the project virtual environment in `venv/`, with dependencies pinned in `requirements.txt`.

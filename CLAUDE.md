@@ -20,10 +20,11 @@ src/churn/models/            train_logistic_regression.py, train_mlp.py, train_x
 src/churn/cost/              core.py (ALL cost logic: flat functions, CostModel flat/cltv, Bayes rule, sweeps,
                              cost flags), cost_<model>.py (thin wrappers), cost_compare.py (selection + bootstrap),
                              calibration.py, decision_rules.py (stage 5 rules, both modes), empc.py (EMPC metric),
-                             threshold_stability.py
-src/churn/reporting/         build_all_results.py (writes results/all-result.md), cltv_report.py (cltv_cost_report.md)
+                             threshold_stability.py, budget_targeting.py (cost regimes + fixed-budget targeting)
+src/churn/reporting/         build_all_results.py (writes results/all-result.md), cltv_report.py (cltv_cost_report.md),
+                             budget_report.py (budget_targeting_report.md)
 artifacts/                   model binaries, *_probs.csv (split,y_true,proba), *_probs_calibrated.csv (same format),
-                             cost_*.json, calibration.json, decision_rules_{flat,cltv}.json, threshold_stability.json,
+                             cost_*.json, calibration.json, decision_rules_{flat,cltv}.json, threshold_stability.json, budget_targeting.json,
                              cltv_join.json, churn_reasons.csv (for checking SHAP later; NEVER a feature),
                              xgboost_metrics.json
 results/                     every human-readable output: *.md, *.txt, plots/, README.md, all-result.md
@@ -37,6 +38,7 @@ run_pipeline.sh              runs every stage in order (run_pipeline.bat / run_a
 ./run_pipeline.sh                          # full pipeline with placeholder costs
 ./run_pipeline.sh --c-fn 800 --c-fp 50     # other flat costs
 ./run_pipeline.sh --c-offer 50 --accept-rate 0.5   # other CLTV-mode assumptions
+./run_pipeline.sh --offer-frac 0.1          # c_offer = 0.1 x mean TRAINING-set CLTV (wins over --c-offer)
 venv/bin/streamlit run app/streamlit_app.py
 venv/bin/python -m pytest                  # unit tests
 ```
@@ -56,6 +58,10 @@ Keep `run_pipeline.sh` and `run_pipeline.bat` in sync when stages change.
   decision_rules.py in both modes.
 - From the 33-column file only CLTV is used, and only as a cost input. Churn Score, Churn Reason (they leak the
   label), Churn Label/Value and geography are never model inputs. The 34 model features are fixed.
+- `--offer-frac` expresses c_offer relative to the mean TRAINING-set CLTV (never validation/test); it overrides
+  `--c-offer`, and the resulting c_offer is printed in the reports. Rankings for a fixed budget
+  (`core.rank_order`, `core.budget_contact`): by churn probability or by expected profit p x accept_rate x CLTV - c_offer.
+  The budget bootstrap keeps the budget fixed in every resample, so c_offer cancels from the ranking difference.
 - Selected model: Logistic Regression, threshold 0.45 (lowest validation cost). The three models are
   statistically tied (paired bootstrap).
 - Cost maths lives only in `src/churn/cost/core.py`; scripts and the app import it and must not reimplement it.
@@ -64,7 +70,10 @@ Keep `run_pipeline.sh` and `run_pipeline.bat` in sync when stages change.
   noise (see results/calibration_report.md). Model selection still uses the uncalibrated probabilities.
 - Stage 5 is done: per-customer CLTV costs (results/cltv_cost_report.md). The calibrated per-customer Bayes rule
   p > c_offer / (accept_rate x CLTV) is the cheapest rule on test for every model but not significantly better
-  than a swept global threshold. Stage 6 (SHAP) is still to do.
+  than a swept global threshold. Cost regimes (results/budget_targeting_report.md): the per-customer rule wins
+  significantly only in the selective regime (offer_frac / accept_rate about 0.33-0.67), never loses significantly;
+  with a fixed budget, ranking by expected profit beats ranking by risk (significant at K = 10% and 15% for all models).
+  Stage 6 (SHAP) is still to do.
 - New paths go in `src/churn/paths.py`; scripts import from there, never hard-code or use relative paths.
 - `results/all-result.md` is generated: don't edit it by hand. New reports must be added to `build_all_results.py`.
 - The app is read-only: it never retrains, it recomputes costs from the saved probabilities.

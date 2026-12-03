@@ -26,8 +26,9 @@ src/churn/
   models/                      stage 3: train_logistic_regression.py, train_mlp.py, train_xgboost.py
   cost/                        stage 4: core.py (shared cost logic), cost_<model>.py, cost_compare.py,
                                calibration.py (Platt/isotonic calibration experiment),
-                               decision_rules.py, threshold_stability.py, empc.py (stage 5)
-  reporting/build_all_results.py, cltv_report.py
+                               decision_rules.py, threshold_stability.py, empc.py (stage 5),
+                               budget_targeting.py (cost regimes, fixed-budget targeting)
+  reporting/build_all_results.py, cltv_report.py, budget_report.py
 artifacts/                     models, saved probabilities, cost/metric JSON
 results/                       reports (*.md, *.txt), plots/, all-result.md
 tests/                         pytest unit tests (cost maths, split integrity)
@@ -59,6 +60,7 @@ venv\Scripts\pip install -r requirements.txt
 ./run_pipeline.sh                          # placeholder costs (C_FN=500, C_FP=100)
 ./run_pipeline.sh --c-fn 800 --c-fp 50     # other flat costs
 ./run_pipeline.sh --c-offer 50 --accept-rate 0.5   # other CLTV-mode assumptions
+./run_pipeline.sh --offer-frac 0.1                 # c_offer = 0.1 x mean training-set CLTV
 ```
 
 The data step needs `data/raw/telco_ibm_33col.xlsx` (IBM's 33-column Telco release) for the CLTV column.
@@ -105,6 +107,7 @@ costs live from `artifacts/*_probs.csv`, so it needs no retraining. Its pages ar
 - Sensitivity
 - Calibration (reliability diagrams, textbook vs swept threshold)
 - Customer view (one customer's CLTV, churn probability, personal threshold and value of contacting them)
+- Budget targeting (contact K% of customers, chosen by churn risk or by expected profit)
 - EDA
 - Reports
 - Logistic Regression coefficients
@@ -121,4 +124,8 @@ Stage 5 is done: costs per customer from IBM's CLTV score (a missed churner cost
 costs are kept as the baseline. With calibrated probabilities, the per-customer Bayes rule
 p > c_offer / (accept_rate × CLTV) is the cheapest rule for every model, but not significantly cheaper than a
 global threshold swept on validation. See [`results/cltv_cost_report.md`](results/cltv_cost_report.md).
+The cost-regime experiment ([`results/budget_targeting_report.md`](results/budget_targeting_report.md)) sets the
+offer cost as a fraction of mean CLTV. The per-customer rule is significantly cheaper only in the selective regime,
+where roughly a third to two thirds of an average customer's churn probability is needed to break even. With a fixed
+campaign budget, ranking by expected profit beats ranking by churn probability.
 Still to do: stage 6, SHAP explanations.

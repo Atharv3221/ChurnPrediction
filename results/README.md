@@ -4,7 +4,7 @@ Telco customer churn prediction with **cost-sensitive decision thresholds** and 
 Every human-readable output of the project lives in this folder. Model binaries and prediction files stay in
 `../artifacts/` because the scripts read them as inputs.
 
-_Last updated: 2026-10-06_
+_Last updated: 2026-12-03_
 
 ## Progress
 
@@ -14,6 +14,7 @@ _Last updated: 2026-10-06_
 | 2. Feature extraction + scaling | Done | [features_report.txt](features_report.txt) |
 | 3. Imbalance-aware models (LogReg, MLP, XGBoost) | Done | [logistic_regression.md](logistic_regression.md), [mlp.md](mlp.md), [xgboost.md](xgboost.md) |
 | 4. Cost-sensitive threshold selection | Done (placeholder costs) | [cost_comparison.md](cost_comparison.md), `cost_<model>.md` |
+| 4b. Probability calibration experiment | Done (placeholder costs) | [calibration_report.md](calibration_report.md), `plots/calibration_<model>.png` |
 | 5. Real business costs (C_FN, C_FP) | **To do** | rerun stage 4 with real values |
 | 6. SHAP analysis | **To do** | – |
 
@@ -92,6 +93,25 @@ Each model's threshold minimizes validation cost and is then evaluated once on t
 
 ![Logistic Regression cost curve](plots/cost_curve_logistic_regression.png)
 
+## 4b. Probability calibration
+
+The question was whether calibrating the probabilities makes the textbook threshold C_FP/(C_FP+C_FN) as good as
+the threshold swept on validation.
+
+- **The calibrators never see validation or test data.** 5-fold out-of-fold predictions on the training set
+  (same hyperparameters) are used to fit Platt and isotonic calibrators. These are then applied to the saved
+  validation and test probabilities.
+- **Raw probabilities are badly miscalibrated.** Test ECE is about 0.14-0.15 and the mean predicted churn is 0.41,
+  against an actual rate of 0.265. After calibration, ECE drops to 0.01-0.03 and Brier from about 0.16 to 0.13.
+  ROC-AUC is unchanged.
+- **After calibration the textbook threshold works.** At C_FN=500, C_FP=100 the swept thresholds drop from about
+  0.45 to 0.12-0.24, close to the textbook 0.167. The test-cost gap is within bootstrap noise for every model and
+  calibrator. Across the six cost ratios it is within noise in 17/18 cases for each calibrator, against 5/18 without
+  calibration.
+- **Saved files:** calibrated probabilities are in `../artifacts/<model>_probs_calibrated.csv`, using the method
+  with the lower validation Brier score. The model selection above is unchanged; it still uses the uncalibrated
+  probabilities.
+
 ## Files in this folder
 
 | File | Contents |
@@ -101,7 +121,8 @@ Each model's threshold minimizes validation cost and is then evaluated once on t
 | `logistic_regression.md`, `mlp.md`, `xgboost.md` | Per-model training and evaluation at 0.50 and at the F2-optimized threshold |
 | `cost_logistic_regression.md`, `cost_mlp.md`, `cost_xgboost.md` | Per-model cost analysis and cost-ratio sensitivity |
 | `cost_comparison.md` | Cross-model comparison, model selection and bootstrap significance |
-| `plots/` | EDA charts and validation cost curves |
+| `calibration_report.md` | Platt/isotonic calibration, reliability, textbook-vs-swept threshold at every cost ratio |
+| `plots/` | EDA charts, validation cost curves and reliability diagrams |
 
 ## How to reproduce
 
@@ -114,7 +135,8 @@ The pipeline uses the project virtual environment in `venv/`, with dependencies 
 
 ## Next steps
 
-1. Replace C_FN/C_FP with real business numbers and rerun.
+1. Replace C_FN/C_FP with real business numbers and rerun. With calibrated probabilities, the threshold can be
+   set directly to C_FP/(C_FP+C_FN) instead of being re-swept on validation.
 2. SHAP analysis:
    - LinearExplainer for the selected Logistic Regression.
    - TreeExplainer for XGBoost, to compare against it.

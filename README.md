@@ -100,20 +100,32 @@ venv/bin/streamlit run app/streamlit_app.py      # Linux / macOS
 run_app.bat                                      # Windows
 ```
 
-Then open http://localhost:8501. The app is read-only. It loads the saved artifacts and results, and recomputes
-costs live from `artifacts/*_probs.csv`, so it needs no retraining. Its pages are:
-- Overview
-- Model comparison
-- Cost explorer (flat or per-customer CLTV costs; sliders for the costs, assumptions and threshold)
-- Sensitivity
-- Calibration (reliability diagrams, textbook vs swept threshold)
-- Customer view (one customer's CLTV, churn probability, personal threshold, value of contacting them, SHAP
-  waterfall and stated churn reason)
-- Budget targeting (contact K% of customers, chosen by churn risk or by expected profit)
-- SHAP explanations (global plots, rank comparison, agreement with stated churn reasons)
-- EDA
-- Reports
-- Logistic Regression coefficients
+Then open http://localhost:8501. The app is read-only: it loads the saved artifacts and results and recomputes costs,
+thresholds and rankings live from `artifacts/*_probs.csv` through `src/churn/cost/core.py`, so it never retrains.
+
+The sidebar settings apply to every page: model (LR, MLP, XGBoost), cost model (flat C_FN/C_FP or per-customer
+CLTV with offer_frac and accept_rate), calibrated probabilities on or off, and a reset to the pipeline defaults.
+Pages, grouped in the navigation:
+
+- **Start:** Overview (where the current settings draw the line, key numbers, main findings)
+- **Data and models:** Data (segment filters, churn rate by feature, distributions), Models (ROC/PR curves,
+  metrics, bootstrap comparison)
+- **Decisions:** Cost explorer, Sensitivity (cost ratio and cost-setting grid), Calibration, Budget targeting
+- **Explanations:** Explanations (SHAP, feature groups, agreement with stated reasons), Customer view
+- **Files:** Reports (every report in `results/`, with downloads)
+
+![Overview](docs/screenshots/after/desktop_01_overview.png)
+
+| Cost explorer | Customer view (XGBoost, per-customer costs, calibrated) |
+|---|---|
+| ![Cost explorer](docs/screenshots/after/desktop_04_cost_explorer.png) | ![Customer view](docs/screenshots/after/nondefault_xgb_cltv_calibrated_customer.png) |
+
+**Design.** Warm paper background, near-black text and a single amber accent reserved for risk, cost and the
+decision threshold; muted neutrals everywhere else. IBM Plex Sans, IBM's own typeface for an IBM dataset, with
+tabular figures for cost columns. Each model keeps one colour on every chart (blue, magenta, green; checked for
+colour-blind separation in light and dark mode) plus its own marker and line style. The theme lives in
+`.streamlit/config.toml` (light and dark) and `app/style.css`; the shared Plotly template in
+`app/components/theme.py`. Screenshots of every page before and after the redesign are in `docs/screenshots/`.
 
 ## Status
 

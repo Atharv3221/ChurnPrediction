@@ -16,3 +16,7 @@ PLOTS_DIR = RESULTS_DIR / "plots"
 IBM_33COL_DATA = DATA_DIR / "raw" / "telco_ibm_33col.xlsx"
 CHURN_REASONS = ARTIFACTS_DIR / "churn_reasons.csv"
 CLTV_JOIN = ARTIFACTS_DIR / "cltv_join.json"
+
+# Stage 6: SHAP explanations
+SHAP_PLOTS_DIR = PLOTS_DIR / "shap"
+SHAP_ANALYSIS = ARTIFACTS_DIR / "shap_analysis.json"

@@ -40,7 +40,7 @@ app/pages/                   one file per page (overview, data_view, models, cos
                              calibration, budget, explanations, customer, reports)
 app/components/              state.py (sidebar settings), data.py (cached loaders), decisions.py (wrappers around
                              core.py), theme.py (Plotly template, model colours), ui.py (cards, notes), fmt.py
-app/style.css, .streamlit/config.toml   theme (light + dark); docs/screenshots/ before/after images
+app/style.css, .streamlit/config.toml   theme (light default + dark); docs/screenshots/ three README screenshots
 run_pipeline.sh              runs every stage in order (run_pipeline.bat / run_app.bat on Windows)
 ```
 

@@ -19,6 +19,7 @@ import streamlit as st  # noqa: E402
 from components import state, ui  # noqa: E402
 
 st.set_page_config(page_title="Churn decisions", page_icon=str(ROOT / "app" / "static" / "favicon.png"), layout="wide")
+ui.light_by_default()
 ui.inject_css()
 state.init()
 

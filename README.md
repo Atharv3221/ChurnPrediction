@@ -114,11 +114,11 @@ Pages, grouped in the navigation:
 - **Explanations:** Explanations (SHAP, feature groups, agreement with stated reasons), Customer view
 - **Files:** Reports (every report in `results/`, with downloads)
 
-![Overview](docs/screenshots/after/desktop_01_overview.png)
+![Overview](docs/screenshots/overview.png)
 
-| Cost explorer | Customer view (XGBoost, per-customer costs, calibrated) |
+| Cost explorer | Customer view |
 |---|---|
-| ![Cost explorer](docs/screenshots/after/desktop_04_cost_explorer.png) | ![Customer view](docs/screenshots/after/nondefault_xgb_cltv_calibrated_customer.png) |
+| ![Cost explorer](docs/screenshots/cost_explorer.png) | ![Customer view](docs/screenshots/customer_view.png) |
 
 When you edit files under `app/components/`, restart the server (stop it and run the command again). Streamlit
 re-runs edited page files automatically but keeps already-imported helper modules in memory.
@@ -131,7 +131,7 @@ decision threshold; muted neutrals everywhere else. IBM Plex Sans, IBM's own typ
 tabular figures for cost columns. Each model keeps one colour on every chart (blue, magenta, green; checked for
 colour-blind separation in light and dark mode) plus its own marker and line style. The theme lives in
 `.streamlit/config.toml` (light and dark) and `app/style.css`; the shared Plotly template in
-`app/components/theme.py`. Screenshots of every page before and after the redesign are in `docs/screenshots/`.
+`app/components/theme.py`. The app opens in the light theme even when the system prefers dark; dark mode stays available from the app menu (top right) and is remembered.
 
 ## Status
 

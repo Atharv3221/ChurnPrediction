@@ -16,6 +16,29 @@ def inject_css():
     st.html(f"<style>{variables}\n{CSS}</style>")
 
 
+# Streamlit starts in the system theme when the config defines both a light and a dark theme, and offers no option
+# to change that (it saves "System" as the viewer's choice on its own). On a viewer's first visit, mark the visit and
+# store "Light" the way the app menu does, then reload once. Later choices from the menu (Light, Dark or System) are
+# kept because the marker is already set. If browser storage is blocked nothing happens.
+LIGHT_BY_DEFAULT = """<script>
+(function () {
+  try {
+    // Streamlit keeps one theme choice per path the app is opened on, so the marker is per path too.
+    var marker = "churnDashboard-lightDefaultApplied-" + window.location.pathname;
+    if (window.localStorage.getItem(marker) === null) {
+      window.localStorage.setItem(marker, "1");
+      window.localStorage.setItem("stActiveTheme-" + window.location.pathname + "-v2", JSON.stringify("Light"));
+      window.location.reload();
+    }
+  } catch (e) { /* storage unavailable: keep Streamlit's default */ }
+})();
+</script>"""
+
+
+def light_by_default():
+    st.html(LIGHT_BY_DEFAULT, unsafe_allow_javascript=True)
+
+
 def header(title, purpose):
     st.title(title)
     st.markdown(purpose)

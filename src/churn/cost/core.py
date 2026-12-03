@@ -173,6 +173,29 @@ class CostModel:
         return 1.0 if self.mode == "flat" else self.accept_rate
 
 
+def rank_order(p, by="risk", v=None, cost_model=None):
+    """Customer indices from first to last to contact.
+
+    by="risk":   descending churn probability p.
+    by="profit": descending expected profit of contacting, p x accept_rate x v - c_offer (cost_model.contact_value).
+    Stable sort, so ties keep their original row order.
+    """
+    if by == "risk":
+        key = np.asarray(p, dtype=float)
+    elif by == "profit":
+        key = cost_model.contact_value(p, v)
+    else:
+        raise ValueError(by)
+    return np.argsort(-key, kind="mergesort")
+
+
+def budget_contact(p, k, by="risk", v=None, cost_model=None):
+    """Contact exactly the first k customers of rank_order (a fixed campaign budget of k offers)."""
+    contact = np.zeros(len(p), dtype=bool)
+    contact[rank_order(p, by, v, cost_model)[:int(k)]] = True
+    return contact
+
+
 def sweep_totals(p, cost_contact, cost_skip, grid=GRID, weights=None):
     """Total cost at every grid threshold (contact when p >= t).
 
@@ -265,12 +288,34 @@ def cost_args(description, argv=None):
                     help="cltv mode: cost of one retention offer (ASSUMPTION, default 100)")
     ap.add_argument("--accept-rate", type=float, default=0.3,
                     help="cltv mode: probability a contacted churner accepts and stays (ASSUMPTION, default 0.3)")
+    ap.add_argument("--offer-frac", type=float, default=None,
+                    help="cltv mode: set c_offer = offer_frac x mean TRAINING-set CLTV (ASSUMPTION); "
+                         "overrides --c-offer when both are given")
     args = ap.parse_args(argv)
     if not 0 < args.accept_rate <= 1:
         ap.error("--accept-rate must be in (0, 1]")
     if args.c_offer <= 0 or args.c_fn <= 0 or args.c_fp <= 0:
         ap.error("costs must be positive")
+    if args.offer_frac is not None:
+        if args.offer_frac <= 0:
+            ap.error("--offer-frac must be positive")
+        mean_v = train_mean_cltv()
+        args.c_offer = offer_from_frac(args.offer_frac, mean_v)
+        args.c_offer_source = (f"offer_frac {args.offer_frac:g} x mean training CLTV {mean_v:,.2f} "
+                               f"= {args.c_offer:,.2f}")
+    else:
+        args.c_offer_source = f"--c-offer {args.c_offer:g}"
     return args
+
+
+def train_mean_cltv():
+    """Mean CLTV of the TRAINING split (the reference for --offer-frac; never validation or test)."""
+    return float(pd.read_csv(PROCESSED_DIR / "cltv_train.csv").CLTV.mean())
+
+
+def offer_from_frac(offer_frac, mean_cltv):
+    """c_offer expressed as a fraction of the mean training-set CLTV."""
+    return float(offer_frac) * float(mean_cltv)
 
 
 def train_class_counts():

@@ -99,7 +99,8 @@ def main():
          "## Cost model\n",
          "> **Assumptions:** c_offer = **{:g}** (cost of one retention offer) and accept_rate = **{:g}** (probability "
          "that a contacted churner accepts and stays) are **assumptions, not measured values**. They are set with "
-         "`--c-offer` and `--accept-rate`. CLTV is IBM's per-customer lifetime-value score.\n".format(c_offer, a),
+         "`--c-offer` and `--accept-rate`. CLTV is IBM's per-customer lifetime-value score.\n"
+         .format(c_offer, a) + (f"\n> c_offer was set from {cl['c_offer_source']}.\n" if "c_offer_source" in cl else ""),
          "| Outcome for customer i (value v_i = CLTV_i) | Cost |\n|---|---|",
          "| Missed churner (FN) | v_i |",
          "| Contacted churner (TP) | c_offer + (1 - accept_rate) x v_i |",

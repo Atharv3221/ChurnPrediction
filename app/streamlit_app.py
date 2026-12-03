@@ -18,12 +18,12 @@ import plotly.graph_objects as go
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from churn.cost import core  # noqa: E402  (all cost maths: same grid, tie rule and cost model as the pipeline)
+from churn.cost.core import MODELS, CostModel  # noqa: E402
 from churn.paths import ARTIFACTS_DIR, PLOTS_DIR, RAW_DATA, RESULTS_DIR  # noqa: E402
 
-MODELS = {"logistic_regression": "Logistic Regression", "mlp": "MLP", "xgboost": "XGBoost"}
 DEFAULT_C_FN, DEFAULT_C_FP = 500, 100
-GRID = np.round(np.arange(0.01, 0.9901, 0.01), 2)  # same grid as the cost scripts
-SENS_CFN = [100, 200, 300, 500, 1000, 2000]
+DEFAULT_C_OFFER, DEFAULT_ACCEPT = 100, 0.3  # assumptions, as in the pipeline defaults
 
 BLUE, GREY, MUTED, AMBER, GREEN = "#2F6FB3", "#7B8794", "#52606D", "#B7791F", "#2F855A"
 INK, GRID_LINE, ROW_HIGHLIGHT = "#1F2933", "#E5E9F0", "#E6EFF9"
@@ -75,48 +75,28 @@ def lower_keys(d):
     return out
 
 
-# ---------------------------------------------------------------- cost maths
+# ---------------------------------------------------------------- cost maths (wrappers over churn.cost.core)
 
-def confusion(y, p, t):
-    pred = p >= t
-    tp = int(np.sum(pred & (y == 1)))
-    fp = int(np.sum(pred & (y == 0)))
-    fn = int(np.sum(~pred & (y == 1)))
-    tn = int(np.sum(~pred & (y == 0)))
-    return tp, fp, fn, tn
+def split_arrays(model, split, calibrated=False):
+    df = load_probs_calibrated(model) if calibrated else load_probs(model)
+    s = df[df["split"] == split]
+    return s["y_true"].to_numpy().astype(int), s["proba"].to_numpy()
+
+
+@st.cache_data
+def load_probs_calibrated(model):
+    return pd.read_csv(ARTIFACTS_DIR / f"{model}_probs_calibrated.csv")
+
+
+@st.cache_data
+def cltv_values(split, y):
+    """Per-customer CLTV and customer IDs, row-aligned with the probability files."""
+    return core.load_cltv(split, y)
 
 
 def cost_curve(y, p, c_fn, c_fp):
-    """FN, FP and total cost at every grid threshold (prediction = proba >= t)."""
-    pred = p[None, :] >= GRID[:, None]
-    fn = np.sum(~pred & (y[None, :] == 1), axis=1)
-    fp = np.sum(pred & (y[None, :] == 0), axis=1)
-    return pd.DataFrame({"threshold": GRID, "fn": fn, "fp": fp, "cost": fn * c_fn + fp * c_fp})
-
-
-def best_threshold(curve):
-    """Minimum cost; ties go to the lower threshold, as in the cost scripts."""
-    return float(curve.sort_values(["cost", "threshold"]).iloc[0]["threshold"])
-
-
-def split_arrays(model, split):
-    df = load_probs(model)
-    s = df[df["split"] == split]
-    return s["y_true"].to_numpy(), s["proba"].to_numpy()
-
-
-def evaluate(model, t, c_fn, c_fp, split="test"):
-    y, p = split_arrays(model, split)
-    tp, fp, fn, tn = confusion(y, p, t)
-    cost = fn * c_fn + fp * c_fp
-    nobody = int(np.sum(y == 1)) * c_fn
-    return {
-        "tp": tp, "fp": fp, "fn": fn, "tn": tn, "cost": cost,
-        "recall": tp / (tp + fn) if tp + fn else 0.0,
-        "precision": tp / (tp + fp) if tp + fp else 0.0,
-        "nobody_cost": nobody, "everyone_cost": int(np.sum(y == 0)) * c_fp,
-        "savings": nobody - cost,
-    }
+    """FN, FP and total cost at every grid threshold, from core.cost_curve."""
+    return pd.DataFrame(core.cost_curve(y, p, c_fn, c_fp), columns=["threshold", "fn", "fp", "cost"])
 
 
 @st.cache_data
@@ -124,12 +104,12 @@ def sensitivity_table(c_fp):
     rows = []
     for key, name in MODELS.items():
         yv, pv = split_arrays(key, "val")
-        for c_fn in SENS_CFN:
-            t = best_threshold(cost_curve(yv, pv, c_fn, c_fp))
-            r = evaluate(key, t, c_fn, c_fp)
-            rows.append({"Model": name, "C_FN": c_fn, "C_FN / C_FP": c_fn / c_fp,
-                         "Best threshold (val)": t, "Test cost": r["cost"],
-                         "Test recall": r["recall"], "Missed churners": r["fn"], "False alarms": r["fp"]})
+        yt, pt = split_arrays(key, "test")
+        for r in core.sensitivity(yv, pv, yt, pt, float(c_fp)):
+            rows.append({"Model": name, "C_FN": r["c_fn"], "C_FN / C_FP": r["ratio"],
+                         "Best threshold (val)": r["val_threshold"], "Test cost": r["test_cost"],
+                         "Test recall": r["test_recall"], "Missed churners": r["test_fn"],
+                         "False alarms": r["test_fp"]})
     return pd.DataFrame(rows)
 
 
@@ -139,8 +119,9 @@ def page_header(title, description):
     st.title(title)
     st.markdown(description)
     st.markdown(
-        '<div class="placeholder-banner"><b>Costs are placeholders.</b> '
-        "C_FN = 500 and C_FP = 100 stand in for real business costs (stage 5 is still to do).</div>",
+        '<div class="placeholder-banner"><b>Cost inputs include assumptions.</b> '
+        "Flat mode: C_FN = 500 and C_FP = 100 are placeholders (kept as the baseline). CLTV mode: per-customer "
+        "CLTV from the IBM data, with c_offer = 100 and accept_rate = 0.3 as assumptions.</div>",
         unsafe_allow_html=True,
     )
 
@@ -233,7 +214,8 @@ def page_overview():
             f"- **Test** ({sizes['test']:,} customers) is scored once, for reporting only.\n"
             f"- Selected model: **{selected['Model']}** at threshold **{selected['Threshold']:.2f}**, "
             f"which has the lowest validation cost. The three models are statistically tied (paired bootstrap).\n"
-            f"- Next: real business costs (stage 5) and SHAP explanations (stage 6)."
+            f"- Stage 5 done: per-customer costs from CLTV (see the Cost explorer, Customer view and "
+            f"cltv_cost_report.md). Next: SHAP explanations (stage 6)."
         )
 
 
@@ -279,37 +261,59 @@ def page_cost_explorer():
     ctrl, info = st.columns(2, gap="large")
     with ctrl:
         model = st.selectbox("Model", list(MODELS), format_func=MODELS.get)
-        c_fn = st.slider("C_FN: cost of a missed churner", 50, 3000, DEFAULT_C_FN, step=50)
-        c_fp = st.slider("C_FP: cost of an unneeded retention offer", 10, 1000, DEFAULT_C_FP, step=10)
+        mode = st.radio("Cost model", ["flat", "cltv"], horizontal=True,
+                        format_func={"flat": "Flat (C_FN, C_FP)", "cltv": "Per-customer CLTV"}.get,
+                        help="flat: every missed churner costs C_FN and every offer to a non-churner C_FP. "
+                             "cltv: a missed churner costs their CLTV; an offer costs c_offer and keeps a contacted "
+                             "churner with probability accept_rate.")
+        if mode == "flat":
+            c_fn = st.slider("C_FN: cost of a missed churner", 50, 3000, DEFAULT_C_FN, step=50)
+            c_fp = st.slider("C_FP: cost of an unneeded retention offer", 10, 1000, DEFAULT_C_FP, step=10)
+            cm = CostModel("flat", c_fn=float(c_fn), c_fp=float(c_fp))
+        else:
+            c_offer = st.slider("c_offer: cost of one retention offer (assumption)", 10, 500, DEFAULT_C_OFFER, step=10)
+            accept = st.slider("accept_rate: share of contacted churners who stay (assumption)", 0.05, 1.0,
+                               DEFAULT_ACCEPT, step=0.05)
+            cm = CostModel("cltv", c_offer=float(c_offer), accept_rate=float(accept))
 
     yv, pv = split_arrays(model, "val")
-    curve = cost_curve(yv, pv, c_fn, c_fp)
-    t_opt = best_threshold(curve)
-    t_theory = c_fp / (c_fp + c_fn)
+    yt, pt = split_arrays(model, "test")
+    vv, _ = cltv_values("val", yv)
+    vt, _ = cltv_values("test", yt)
+    counts = cost_curve(yv, pv, 0, 0)[["threshold", "fn", "fp"]]
+    curve = counts.assign(cost=core.sweep_totals(pv, *cm.contact_skip_costs(yv, vv)))
+    t_opt, opt_cost = core.pick_from_totals(curve.cost.to_numpy())
 
     with info:
         use_opt = st.checkbox("Use the validation-optimal threshold", value=True)
         t = st.slider("Decision threshold", 0.01, 0.99, t_opt, step=0.01, disabled=use_opt,
-                      help="A customer is flagged as a churner when the predicted probability is at or above this value.")
+                      help="A customer is contacted when the predicted probability is at or above this value.")
         if use_opt:
             t = t_opt
-        st.markdown(
-            f"Validation-optimal threshold: **{t_opt:.2f}** (validation cost {money(curve.loc[curve.threshold == t_opt, 'cost'].iloc[0])})  \n"
-            f"Theoretical C_FP / (C_FP + C_FN): **{t_theory:.2f}**  \n"
-            f"Threshold in use: **{t:.2f}**"
-        )
+        if mode == "flat":
+            extra = f"Theoretical C_FP / (C_FP + C_FN): **{cm.bayes_threshold():.2f}**  \n"
+        else:
+            thr = cm.bayes_threshold(vt)
+            extra = (f"Personal Bayes thresholds c_offer / (accept_rate x CLTV) on test: **{thr.min():.3f} to "
+                     f"{thr.max():.3f}** (median {np.median(thr):.3f})  \n")
+        st.markdown(f"Validation-optimal threshold: **{t_opt:.2f}** (validation cost {money(opt_cost)})  \n"
+                    + extra + f"Threshold in use: **{t:.2f}**")
 
     st.info("The optimal threshold is chosen on the **validation set only**. Test-set numbers below are for reporting "
             "and are never used to pick the threshold.")
 
-    r = evaluate(model, t, c_fn, c_fp, "test")
+    contact = pt >= t
+    r = core.summarise(yt, contact, cm.costs(yt, contact, vt), vt, cm.retained_share())
+    nobody = float(cm.costs(yt, np.zeros(len(yt), bool), vt).sum())
+    everyone = float(cm.costs(yt, np.ones(len(yt), bool), vt).sum())
+    saving = nobody - r["total_cost"]
     c = st.columns(4)
-    c[0].metric("Test cost", money(r["cost"]))
+    c[0].metric("Test cost", money(r["total_cost"]))
     c[1].metric("Recall", f"{r['recall']:.1%}")
-    c[2].metric("Precision", f"{r['precision']:.1%}")
-    c[3].metric("Savings vs contacting nobody", money(r["savings"]),
-                f"{r['savings'] / r['nobody_cost']:.1%} lower cost" if r["savings"] > 0 else "no saving",
-                delta_color="normal" if r["savings"] > 0 else "off", delta_arrow="off")
+    c[2].metric("Customers contacted", f"{r['n_contacted']:,}")
+    c[3].metric("Savings vs contacting nobody", money(saving),
+                f"{saving / nobody:.1%} lower cost" if saving > 0 else "no saving",
+                delta_color="normal" if saving > 0 else "off", delta_arrow="off")
 
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=curve.threshold, y=curve.cost, mode="lines", name="Validation cost",
@@ -319,29 +323,81 @@ def page_cost_explorer():
     ymax = curve.cost.max()
     fig.add_trace(go.Scatter(x=[0.5, 0.5], y=[0, ymax], mode="lines", name="Default 0.50",
                              line=dict(color=GREY, width=1.5, dash="dash"), hoverinfo="skip"))
-    fig.add_trace(go.Scatter(x=[t_theory, t_theory], y=[0, ymax], mode="lines",
-                             name=f"Theoretical C_FP/(C_FP+C_FN) = {t_theory:.2f}",
-                             line=dict(color=AMBER, width=2, dash="dot"), hoverinfo="skip"))
+    if mode == "flat":
+        t_theory = cm.bayes_threshold()
+        fig.add_trace(go.Scatter(x=[t_theory, t_theory], y=[0, ymax], mode="lines",
+                                 name=f"Theoretical C_FP/(C_FP+C_FN) = {t_theory:.2f}",
+                                 line=dict(color=AMBER, width=2, dash="dot"), hoverinfo="skip"))
     if not use_opt:
         fig.add_trace(go.Scatter(x=[t, t], y=[0, ymax], mode="lines", name=f"Chosen threshold {t:.2f}",
                                  line=dict(color=MUTED, width=1.5), hoverinfo="skip"))
-    fig.add_trace(go.Scatter(x=[t_opt], y=[curve.loc[curve.threshold == t_opt, "cost"].iloc[0]], mode="markers+text",
+    fig.add_trace(go.Scatter(x=[t_opt], y=[opt_cost], mode="markers+text",
                              name=f"Validation-optimal threshold {t_opt:.2f}",
                              marker=dict(color=GREEN, size=11, symbol="diamond", line=dict(color="white", width=2)),
                              text=[f"optimal {t_opt:.2f}"], textposition="bottom center", textfont=dict(color=INK)))
     fig.update_xaxes(title="Decision threshold", range=[0, 1], tickvals=np.round(np.arange(0.1, 1.0, 0.1), 1),
                      tickformat=".1f")
     fig.update_yaxes(title="Total cost (validation)", rangemode="tozero", tickformat=",")
-    st.subheader(f"Validation cost by threshold: {MODELS[model]}")
+    st.subheader(f"Validation cost by threshold: {MODELS[model]} ({cm.label()})")
     st.plotly_chart(style_chart(fig), width="stretch", theme=None)
 
     st.subheader(f"Test set at threshold {t:.2f}")
-    table = pd.DataFrame([{
-        "Missed churners (FN)": r["fn"], "False alarms (FP)": r["fp"], "Churners caught (TP)": r["tp"],
-        "Correctly left alone (TN)": r["tn"], "Total cost": r["cost"],
-        "Contact-nobody cost": r["nobody_cost"], "Contact-everyone cost": r["everyone_cost"],
-    }])
+    row = {"Missed churners (FN)": r["fn"], "False alarms (FP)": r["fp"], "Churners caught (TP)": r["tp"],
+           "Correctly left alone (TN)": r["tn"], "Total cost": r["total_cost"],
+           "Contact-nobody cost": nobody, "Contact-everyone cost": everyone}
+    if mode == "cltv":
+        _, ptc = split_arrays(model, "test", calibrated=True)
+        b = cm.bayes_contact(ptc, vt)
+        row["CLTV saved"] = r["cltv_saved"]
+        row["Per-customer Bayes rule cost (calibrated)"] = float(cm.costs(yt, b, vt).sum())
+    table = pd.DataFrame([row])
     show_table(table, {c: "{:,.0f}" for c in table.columns})
+    if mode == "cltv":
+        st.caption("c_offer and accept_rate are assumptions. The per-customer Bayes rule contacts a customer when the "
+                   "calibrated churn probability exceeds c_offer / (accept_rate x CLTV); it needs no threshold sweep.")
+
+
+def page_customer():
+    page_header("Customer view",
+                "One test customer at a time: their CLTV, churn probability, personal Bayes threshold and the expected "
+                "value of contacting them (CLTV cost model).")
+    ctrl = st.columns(3, gap="large")
+    model = ctrl[0].selectbox("Model", list(MODELS), format_func=MODELS.get, key="cust_model")
+    c_offer = ctrl[1].slider("c_offer (assumption)", 10, 500, DEFAULT_C_OFFER, step=10, key="cust_offer")
+    accept = ctrl[2].slider("accept_rate (assumption)", 0.05, 1.0, DEFAULT_ACCEPT, step=0.05, key="cust_accept")
+    cm = CostModel("cltv", c_offer=float(c_offer), accept_rate=float(accept))
+
+    yt, pt = split_arrays(model, "test")
+    _, ptc = split_arrays(model, "test", calibrated=True)
+    vt, ids = cltv_values("test", yt)
+    table = pd.DataFrame({"Customer": ids, "CLTV": vt, "Churn probability (calibrated)": ptc,
+                          "Raw model score": pt, "Personal threshold": cm.bayes_threshold(vt),
+                          "Expected value of contacting": cm.contact_value(ptc, vt)})
+    table["Decision"] = np.where(table["Expected value of contacting"] > 0, "Contact", "Leave alone")
+    table = table.sort_values("Expected value of contacting", ascending=False).reset_index(drop=True)
+
+    cust = st.selectbox("Customer (sorted by expected value of contacting)", table.Customer,
+                        format_func=lambda c: f"{c}  (EV {table.set_index('Customer').loc[c, 'Expected value of contacting']:+,.0f})")
+    row = table.set_index("Customer").loc[cust]
+    m = st.columns(5)
+    m[0].metric("CLTV", money(row["CLTV"]))
+    m[1].metric("Churn probability", f"{row['Churn probability (calibrated)']:.1%}",
+                f"raw score {row['Raw model score']:.1%}", delta_color="off", delta_arrow="off")
+    m[2].metric("Personal threshold", f"{row['Personal threshold']:.1%}",
+                "c_offer / (accept_rate x CLTV)", delta_color="off", delta_arrow="off")
+    m[3].metric("Expected value of contacting", f"{row['Expected value of contacting']:+,.0f}",
+                "p x accept_rate x CLTV - c_offer", delta_color="off", delta_arrow="off")
+    m[4].metric("Decision", row["Decision"])
+    st.caption("The decision uses the calibrated probability (artifacts/<model>_probs_calibrated.csv). Contact when the "
+               "probability is above the personal threshold, equivalently when the expected value is positive. The "
+               "true outcome is not shown: these are test customers and the view is for illustration only.")
+
+    st.subheader("All test customers")
+    n_contact = int((table.Decision == "Contact").sum())
+    st.markdown(f"The rule contacts **{n_contact:,} of {len(table):,}** test customers at these assumptions.")
+    show_table(table, {"CLTV": "{:,.0f}", "Churn probability (calibrated)": "{:.1%}", "Raw model score": "{:.1%}",
+                       "Personal threshold": "{:.1%}", "Expected value of contacting": "{:+,.0f}"},
+               highlight_col="Customer", highlight_value=cust, height=420)
 
 
 def page_sensitivity():
@@ -363,8 +419,9 @@ def page_sensitivity():
                                      line=dict(width=2, **styles[name]),
                                      marker=dict(size=8, symbol=symbols[name], color=styles[name]["color"]),
                                      hovertemplate=f"{name}<br>C_FN %{{x:,}}<br>{title} %{{y:{fmt}}}<extra></extra>"))
-        fig.update_xaxes(title="Cost of a missed churner (C_FN)", type="log", tickvals=SENS_CFN,
-                         ticktext=[f"{v:,}" for v in SENS_CFN])
+        ticks = [r * c_fp for r in core.SENS_RATIOS]
+        fig.update_xaxes(title="Cost of a missed churner (C_FN)", type="log", tickvals=ticks,
+                         ticktext=[f"{v:,.0f}" for v in ticks])
         fig.update_yaxes(title=title, tickformat=fmt, rangemode="tozero")
         with col:
             st.subheader(title)
@@ -428,7 +485,8 @@ def page_eda():
 
 
 REPORTS = ["logistic_regression.md", "mlp.md", "xgboost.md", "cost_logistic_regression.md", "cost_mlp.md",
-           "cost_xgboost.md", "cost_comparison.md", "calibration_report.md"]
+           "cost_xgboost.md", "cost_comparison.md", "calibration_report.md",
+           "cltv_cost_report.md"]
 
 
 def render_markdown(md):
@@ -540,6 +598,7 @@ PAGES = {
     "Cost explorer": page_cost_explorer,
     "Sensitivity": page_sensitivity,
     "Calibration": page_calibration,
+    "Customer view": page_customer,
     "EDA": page_eda,
     "Reports": page_reports,
     "LR coefficients": page_coefficients,

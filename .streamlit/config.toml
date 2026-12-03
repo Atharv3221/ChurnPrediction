@@ -1,17 +1,62 @@
+# Dashboard theme. Warm paper background, near-black ink, one amber accent for risk and cost, muted neutrals.
+# Font: IBM Plex Sans (IBM's typeface, for an IBM dataset; tabular figures for cost columns), served locally from
+# app/static/fonts/ (SIL Open Font License, see LICENSE.txt there) so the app looks the same offline; the system
+# sans-serif stack is the fallback. Small extra rules live in app/style.css.
+# Light is the default even when the OS prefers dark: Streamlit follows the system theme when both [theme.light]
+# and [theme.dark] exist and has no config option for this, so app/components/ui.py stores "Light" as the
+# viewer's theme choice on their first visit. Dark stays available from the app menu and is remembered.
+[server]
+enableStaticServing = true
+
 [theme]
-base = "light"
-primaryColor = "#2F6FB3"
-backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F4F7FB"
-textColor = "#1F2933"
-font = "sans serif"
-# Additions beyond the base palette: semibold headings, the reserved savings green, thin borders.
-headingFontWeights = 600
-greenColor = "#2F855A"
-borderColor = "#E2E8F0"
+font = "IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif"
+headingFontWeights = [600, 600, 600, 500, 500, 500]
+baseRadius = "6px"
+buttonRadius = "6px"
+showWidgetBorder = true
+showSidebarBorder = true
+
+[[theme.fontFaces]]
+family = "IBM Plex Sans"
+url = "app/static/fonts/IBMPlexSans-Regular.woff2"
+weight = 400
+style = "normal"
+
+[[theme.fontFaces]]
+family = "IBM Plex Sans"
+url = "app/static/fonts/IBMPlexSans-Medium.woff2"
+weight = 500
+style = "normal"
+
+[[theme.fontFaces]]
+family = "IBM Plex Sans"
+url = "app/static/fonts/IBMPlexSans-SemiBold.woff2"
+weight = 600
+style = "normal"
+
+[theme.light]
+primaryColor = "#B86E00"
+backgroundColor = "#F6F4EF"
+secondaryBackgroundColor = "#EEEAE1"
+textColor = "#1E1D1A"
+borderColor = "#DCD6CA"
+linkColor = "#8A5300"
+dataframeHeaderBackgroundColor = "#EEEAE1"
+chartCategoricalColors = ["#2a78d6", "#d4588f", "#3b8a2e", "#B86E00", "#615D55"]
+
+[theme.dark]
+primaryColor = "#E2A03F"
+backgroundColor = "#171614"
+secondaryBackgroundColor = "#221F1B"
+textColor = "#EDE9E1"
+borderColor = "#38342E"
+linkColor = "#E9B566"
+dataframeHeaderBackgroundColor = "#221F1B"
+chartCategoricalColors = ["#3987e5", "#d55181", "#5aa33f", "#E2A03F", "#A49E92"]
 
 [client]
-toolbarMode = "minimal"
+# "viewer" keeps the app menu, which holds the System / Light / Dark theme choice.
+toolbarMode = "viewer"
 
 [browser]
 gatherUsageStats = false

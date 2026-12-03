@@ -100,20 +100,56 @@ venv/bin/streamlit run app/streamlit_app.py      # Linux / macOS
 run_app.bat                                      # Windows
 ```
 
-Then open http://localhost:8501. The app is read-only. It loads the saved artifacts and results, and recomputes
-costs live from `artifacts/*_probs.csv`, so it needs no retraining. Its pages are:
-- Overview
-- Model comparison
-- Cost explorer (flat or per-customer CLTV costs; sliders for the costs, assumptions and threshold)
-- Sensitivity
-- Calibration (reliability diagrams, textbook vs swept threshold)
-- Customer view (one customer's CLTV, churn probability, personal threshold, value of contacting them, SHAP
-  waterfall and stated churn reason)
-- Budget targeting (contact K% of customers, chosen by churn risk or by expected profit)
-- SHAP explanations (global plots, rank comparison, agreement with stated churn reasons)
-- EDA
-- Reports
-- Logistic Regression coefficients
+Then open http://localhost:8501. The app is read-only: it loads the saved artifacts and results and recomputes costs,
+thresholds and rankings live from `artifacts/*_probs.csv` through `src/churn/cost/core.py`, so it never retrains.
+
+The sidebar settings apply to every page: model (LR, MLP, XGBoost), cost model (flat C_FN/C_FP or per-customer
+CLTV with offer_frac and accept_rate), calibrated probabilities on or off, and a reset to the pipeline defaults.
+Pages, grouped in the navigation:
+
+- **Start:** Overview (where the current settings draw the line, key numbers, main findings)
+- **Data and models:** Data (segment filters, churn rate by feature, distributions), Models (ROC/PR curves,
+  metrics, bootstrap comparison)
+- **Decisions:** Cost explorer, Sensitivity (cost ratio and cost-setting grid), Calibration, Budget targeting
+- **Explanations:** Explanations (SHAP, feature groups, agreement with stated reasons), Customer view
+- **Files:** Reports (every report in `results/`, with downloads)
+
+![Overview](docs/screenshots/overview.png)
+
+| Cost explorer | Customer view |
+|---|---|
+| ![Cost explorer](docs/screenshots/cost_explorer.png) | ![Customer view](docs/screenshots/customer_view.png) |
+
+When you edit files under `app/components/`, restart the server (stop it and run the command again). Streamlit
+re-runs edited page files automatically but keeps already-imported helper modules in memory.
+
+The IBM Plex Sans font files are bundled in `app/static/fonts/` (SIL Open Font License) and served by Streamlit's
+static file serving, so the app looks the same offline.
+
+**Design.** Warm paper background, near-black text and a single amber accent reserved for risk, cost and the
+decision threshold; muted neutrals everywhere else. IBM Plex Sans, IBM's own typeface for an IBM dataset, with
+tabular figures for cost columns. Each model keeps one colour on every chart (blue, magenta, green; checked for
+colour-blind separation in light and dark mode) plus its own marker and line style. The theme lives in
+`.streamlit/config.toml` (light and dark) and `app/style.css`; the shared Plotly template in
+`app/components/theme.py`. The app opens in the light theme even when the system prefers dark; dark mode stays available from the app menu (top right) and is remembered.
+
+## Run with Docker
+
+The image installs the dependencies, runs the full pipeline and the tests at build time (so it needs no local
+`artifacts/`), then serves the dashboard:
+
+```bash
+docker build -t churn-dashboard .
+docker run --rm -p 8501:8501 churn-dashboard      # then open http://localhost:8501
+```
+
+Other pipeline costs are passed at build time with the same flags as `run_pipeline.sh`:
+
+```bash
+docker build -t churn-dashboard --build-arg PIPELINE_ARGS="--c-fn 800 --c-fp 50 --offer-frac 0.1" .
+```
+
+The container runs as a non-root user and has a health check on Streamlit's `/_stcore/health` endpoint.
 
 ## Status
 

@@ -35,7 +35,12 @@ artifacts/                   model binaries, *_probs.csv (split,y_true,proba), *
                              xgboost_metrics.json
 results/                     every human-readable output: *.md, *.txt, plots/, README.md, all-result.md
 tests/                       pytest (pytest.ini puts src/ on the path)
-app/streamlit_app.py         read-only dashboard over artifacts/ and results/
+app/streamlit_app.py         dashboard entry: theme, global sidebar settings, st.navigation
+app/pages/                   one file per page (overview, data_view, models, cost_explorer, sensitivity,
+                             calibration, budget, explanations, customer, reports)
+app/components/              state.py (sidebar settings), data.py (cached loaders), decisions.py (wrappers around
+                             core.py), theme.py (Plotly template, model colours), ui.py (cards, notes), fmt.py
+app/style.css, .streamlit/config.toml   theme (light default + dark); docs/screenshots/ three README screenshots
 run_pipeline.sh              runs every stage in order (run_pipeline.bat / run_app.bat on Windows)
 ```
 
@@ -85,4 +90,9 @@ Keep `run_pipeline.sh` and `run_pipeline.bat` in sync when stages change.
   reason check as weak (hand-made mapping, self-reported reasons). Plots go in results/plots/shap/.
 - New paths go in `src/churn/paths.py`; scripts import from there, never hard-code or use relative paths.
 - `results/all-result.md` is generated: don't edit it by hand. New reports must be added to `build_all_results.py`.
-- The app is read-only: it never retrains, it recomputes costs from the saved probabilities.
+- The app is read-only: it never retrains, it recomputes costs from the saved probabilities. All cost, threshold
+  and ranking maths comes from src/churn/cost/core.py (via app/components/decisions.py); never reimplement it in
+  the app. Never hard-code result numbers in the app; read them from artifacts/ and results/.
+- Sidebar settings are stored under `cfg_<name>` session keys (widgets use `w_<name>`), because Streamlit drops
+  widget-bound keys when the page changes. Every chart goes through components.theme.show(); each model keeps its
+  colour from theme.MODEL_COLORS. tests/test_app.py renders every page with default and non-default settings.

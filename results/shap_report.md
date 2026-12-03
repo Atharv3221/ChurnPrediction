@@ -62,6 +62,36 @@ Top 15 features by LR mean |SHAP|, with their rank (out of 34) by LR mean |SHAP|
 | LR SHAP vs LR coefficient | 0.939 | 0.857 |
 | XGBoost SHAP vs LR coefficient | 0.310 | 0.286 |
 
+## Grouped SHAP
+
+Related features are grouped (`src/churn/explain/feature_groups.py`, every feature in exactly one group) and each customer's SHAP values are summed within a group, so a group's value is its total contribution to the log-odds; the grouped values still add up to the customer's total. Mean |grouped SHAP| can be smaller than the sum of the members' own mean |SHAP| when members push in opposite directions (for example the one-hot columns of one variable).
+
+| Group | Features | LR mean abs grouped SHAP | LR rank | XGBoost mean abs grouped SHAP | XGBoost rank |
+|---|---|---:|---:|---:|---:|
+| internet | InternetService_DSL, InternetService_Fiber_optic, InternetService_No, FiberNoSupport | 0.698 | 1 | 0.374 | 3 |
+| tenure/history | tenure, LogTotalCharges, IsNewCustomer, AvgMonthlyCharge, ChargeIncrease | 0.690 | 2 | 0.497 | 2 |
+| contract | Contract_Month_to_month, Contract_One_year, Contract_Two_year | 0.671 | 3 | 0.825 | 1 |
+| service counts | NumAddonServices, NumServices | 0.327 | 4 | 0.006 | 10 |
+| add-on services | OnlineSecurity, OnlineBackup, DeviceProtection, TechSupport | 0.315 | 5 | 0.057 | 7 |
+| payment | PaymentMethod_Bank_transfer_automatic, PaymentMethod_Credit_card_automatic, PaymentMethod_Electronic_check, PaymentMethod_Mailed_check, IsAutoPayment, PaperlessBilling | 0.219 | 6 | 0.195 | 4 |
+| streaming | StreamingTV, StreamingMovies | 0.151 | 7 | 0.088 | 6 |
+| demographics | gender, SeniorCitizen, Partner, Dependents, LivesAlone | 0.094 | 8 | 0.048 | 8 |
+| phone | PhoneService, MultipleLines | 0.079 | 9 | 0.032 | 9 |
+| monthly charge | MonthlyCharges | 0.016 | 10 | 0.127 | 5 |
+
+![LR grouped SHAP](plots/shap/grouped_bar_logistic_regression.png)
+
+![XGBoost grouped SHAP](plots/shap/grouped_bar_xgboost.png)
+
+| Agreement between LR and XGBoost rankings | Items | Spearman | p-value |
+|---|---:|---:|---:|
+| Feature level | 34 features | 0.365 | 0.034 |
+| Group level | 10 groups | 0.527 | 0.117 |
+
+The models agree more on *which kinds* of information matter than on individual features (Spearman 0.53 for groups vs 0.37 for features). Both put contract, internet, tenure/history in their top three groups. The largest disagreement is 'service counts' (rank 4 for LR, 10 for XGBoost). With only 10 groups the group-level correlation is imprecise (p = 0.12).
+
+> **Competitor reasons cannot be explained by any model on this dataset.** 92 of the 245 test churners with an explainable reason (38%) name a competitor (better offer, devices, data or speeds). None of the features describes what competitors offer, so no model built on these data can attribute those churns to their stated cause, however it is grouped.
+
 ## Example customers
 
 For each model, one customer from each group at the model's flat validation-selected threshold (`artifacts/cost_<model>.json`): the one whose churn probability is closest to the group median, i.e. a typical case rather than an extreme one. Probabilities are the uncalibrated model outputs that threshold applies to. Drivers = the five largest |SHAP| contributions (positive pushes towards churn).

@@ -31,5 +31,6 @@ $PY $SRC/reporting/budget_report.py
 $PY $SRC/explain/shap_lr.py
 $PY $SRC/explain/shap_xgb.py
 $PY $SRC/explain/shap_analysis.py
+$PY $SRC/explain/grouped_shap.py
 $PY $SRC/reporting/shap_report.py
 $PY $SRC/reporting/build_all_results.py

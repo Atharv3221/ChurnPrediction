@@ -707,6 +707,21 @@ def page_shap():
     st.image(str(SHAP_PLOTS_DIR / f"dependence_{model}.png"), width="stretch")
     st.caption("Dependence plots: SHAP value against the raw feature value.")
 
+    st.subheader("Grouped SHAP")
+    grouped = ARTIFACTS_DIR / "shap_grouped.json"
+    if grouped.exists():
+        g = load_json(grouped.name)
+        cols = st.columns(len(SHAP_MODELS), gap="large")
+        for col, m in zip(cols, SHAP_MODELS):
+            with col:
+                st.image(str(SHAP_PLOTS_DIR / f"grouped_bar_{m}.png"), width="stretch")
+        sp = g["spearman"]
+        st.caption(f"SHAP values summed within feature groups (src/churn/explain/feature_groups.py). LR vs XGBoost "
+                   f"ranking agreement: Spearman {sp['group_level']:.2f} over {sp['n_groups']} groups "
+                   f"(p = {sp['group_level_p']:.2f}) vs {sp['feature_level']:.2f} over {sp['n_features']} features.")
+    else:
+        st.info("artifacts/shap_grouped.json not found. Run the pipeline (grouped SHAP step) first.")
+
     st.subheader("Feature rankings compared")
     rank = pd.DataFrame(a["ranks"]["rows"]).rename(columns={
         "feature": "Feature", "lr_shap_rank": "LR SHAP rank", "xgb_shap_rank": "XGBoost SHAP rank",

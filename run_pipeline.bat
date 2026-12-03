@@ -33,5 +33,6 @@ rem Stage 6: SHAP explanations (saved models only, no flags needed)
 %PY% %SRC%\explain\shap_lr.py || exit /b 1
 %PY% %SRC%\explain\shap_xgb.py || exit /b 1
 %PY% %SRC%\explain\shap_analysis.py || exit /b 1
+%PY% %SRC%\explain\grouped_shap.py || exit /b 1
 %PY% %SRC%\reporting\shap_report.py || exit /b 1
 %PY% %SRC%\reporting\build_all_results.py || exit /b 1
